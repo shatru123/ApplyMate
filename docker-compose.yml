@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: applymate
+      POSTGRES_USER: applymate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U applymate -d applymate"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - applymate_postgres:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  api:
+    build:
+      context: ./src/ApplyMate.Api
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__ApplyMate: Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=${POSTGRES_PASSWORD:-local-dev-password}
+      Storage__ResumePath: /app/data/resumes
+      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+      OpenAI__Model: ${OPENAI_MODEL:-gpt-4.1-mini}
+      OpenAI__BaseUrl: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+    volumes:
+      - applymate_files:/app/data
+    ports:
+      - "127.0.0.1:5080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./src/ApplyMate.Web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:5080
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:5080
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  applymate_postgres:
+  applymate_files:
