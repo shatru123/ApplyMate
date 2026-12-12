@@ -67,4 +67,17 @@ public sealed class ApiSmokeTests(ApplyMateApiFactory factory) : IClassFixture<A
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
     }
+    [Fact]
+    public async Task Local_chrome_extension_origin_is_allowed_by_cors()
+    {
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/health");
+        const string origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+        request.Headers.Add("Origin", origin);
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(origin, response.Headers.GetValues("Access-Control-Allow-Origin").Single());
+    }
+
 }

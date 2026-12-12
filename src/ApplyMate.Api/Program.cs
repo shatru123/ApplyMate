@@ -21,7 +21,10 @@ else
 }
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
-    policy => policy.WithOrigins("http://localhost:3000", "http://127.0.0.1:3000")
+    policy => policy.SetIsOriginAllowed(origin =>
+            origin.Equals("http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
+            origin.Equals("http://127.0.0.1:3000", StringComparison.OrdinalIgnoreCase) ||
+            origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
         .AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
