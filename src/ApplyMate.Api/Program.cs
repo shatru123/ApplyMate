@@ -10,11 +10,8 @@ builder.Services.AddHttpClient("jobs", c => c.Timeout = TimeSpan.FromSeconds(20)
 builder.Services.AddScoped<IResumeProfileParser, ResumeProfileParser>();
 builder.Services.AddScoped<JobDiscoveryService>();
 
-if (builder.Environment.IsEnvironment("Testing"))
-    builder.Services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase("ApplyMateTests"));
-else
-    builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("ApplyMate")
-        ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password"));
+builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("ApplyMate")
+    ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password"));
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
     policy => policy.WithOrigins("http://localhost:3000", "http://127.0.0.1:3000")
