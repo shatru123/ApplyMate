@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
@@ -11,7 +10,8 @@ namespace ApplyMate.Api;
 public sealed class GeminiApiClient(HttpClient http, IConfiguration configuration)
 {
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(configuration["Gemini:ApiKey"] ?? configuration["GEMINI_API_KEY"]);
+        !string.IsNullOrWhiteSpace(configuration["Gemini:ApiKey"]) ||
+        !string.IsNullOrWhiteSpace(configuration["GEMINI_API_KEY"]);
 
     public async Task<string> GenerateTextAsync(
         string prompt,

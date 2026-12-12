@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using ApplyMate.Api;
 using Microsoft.Extensions.Configuration;
+using Xunit;
 
 namespace ApplyMate.Api.Tests;
 
@@ -10,19 +11,22 @@ public sealed class GeminiApiClientTests
     [Fact]
     public async Task Uses_native_gemini_endpoint_and_api_key_header()
     {
-        const string responseBody = """
+        var responseBody = JsonSerializer.Serialize(new
+        {
+            candidates = new[]
             {
-              "candidates": [
+                new
                 {
-                  "content": {
-                    "parts": [
-                      { "text": "{\\"fullName\\":\\"Test Candidate\\"}" }
-                    ]
-                  }
+                    content = new
+                    {
+                        parts = new[]
+                        {
+                            new { text = """{"fullName":"Test Candidate"}""" }
+                        }
+                    }
                 }
-              ]
             }
-            """;
+        });
         var handler = new StubHandler(responseBody);
         using var http = new HttpClient(handler);
         var configuration = new ConfigurationBuilder()
@@ -35,9 +39,10 @@ public sealed class GeminiApiClientTests
             .Build();
         var client = new GeminiApiClient(http, configuration);
 
-        var generated = await client.GenerateTextAsync("Parse this resume.", "Return JSON only.", true, CancellationToken.None);
+        var generated = await client.GenerateTextAsync(
+            "Parse this resume.", "Return JSON only.", true, CancellationToken.None);
 
-        Assert.Equal("{\\"fullName\\":\\"Test Candidate\\"}", generated);
+        Assert.Equal("""{"fullName":"Test Candidate"}""", generated);
         Assert.Equal("test-gemini-key", handler.ApiKey);
         Assert.Equal(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
