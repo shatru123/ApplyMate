@@ -26,12 +26,28 @@ jobs:
           node-version: "22"
       - name: Install web dependencies
         working-directory: src/ApplyMate.Web
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        working-directory: src/ApplyMate.Web
+        run: npm test
       - name: Build frontend
         working-directory: src/ApplyMate.Web
         env:
           NEXT_PUBLIC_API_URL: http://localhost:5080
         run: npm run build
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate and test Chrome extension
+        run: |
+          node --check extension/autofill-core.js
+          node --check extension/popup.js
+          node --test tests/extension/autofill.test.mjs
 
   compose:
     runs-on: ubuntu-latest
@@ -39,3 +55,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
         run: docker compose config --quiet
+      - name: Build Docker images
+        run: docker compose build

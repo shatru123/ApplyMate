@@ -22,9 +22,16 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__ApplyMate: Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=${POSTGRES_PASSWORD:-local-dev-password}
       Storage__ResumePath: /app/data/resumes
+      Security__ApiKey: ${APPLYMATE_API_KEY:-}
       Gemini__ApiKey: ${GEMINI_API_KEY:-}
-      Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
-      Gemini__BaseUrl: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
+      Gemini__Model: ${GEMINI_MODEL:-gemini-4-hydrogen}
+      Gemini__BaseUrl: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1}
+    healthcheck:
+      test: ["CMD", "dotnet", "ApplyMate.Api.dll", "--healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     volumes:
       - applymate_files:/app/data
     ports:
@@ -40,10 +47,19 @@ services:
         NEXT_PUBLIC_API_URL: http://localhost:5080
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:5080
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   applymate_postgres:

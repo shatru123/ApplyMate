@@ -1,0 +1,13 @@
+{
+  "name": "applymate-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "docx": "^9.5.0",
+    "pdf-lib": "^1.17.1"
+  }
+}

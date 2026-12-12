@@ -7,12 +7,19 @@
 # Node
 **/node_modules/
 **/.next/
+**/playwright-report/
+**/test-results/
+tests/e2e/screenshots/
 # Local secrets/data
 .env
 .env.*
 !.env.example
 **/data/
-**/resumes/
+!**/Services/Resumes/
+/data/
+/resumes/
+src/ApplyMate.Api/data/
+src/ApplyMate.Api/resumes/
 # OS/editor
 .DS_Store
 .idea/

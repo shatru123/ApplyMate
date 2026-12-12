@@ -1,0 +1,589 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  exportWorkspaceBackup,
+  formatDateTime,
+  getSecurityInfo,
+  getSettings,
+  getStoredApiKey,
+  importWorkspaceBackup,
+  resetWorkspace,
+  runRetentionCleanup,
+  setStoredApiKey,
+  updateSettings
+} from "../../lib/api";
+import { ConfirmModal, ErrorBanner, LoadingState } from "../ToastAndModal";
+
+export default function SettingsView({
+  onSettingsUpdated,
+  onWorkspaceReset,
+  onAuthKeyChanged,
+  notify
+}) {
+  const [settings, setSettings] = useState(null);
+  const [securityInfo, setSecurityInfo] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [weights, setWeights] = useState({
+    requiredSkillWeight: 45,
+    preferredSkillWeight: 15,
+    experienceWeight: 15,
+    titleWeight: 10,
+    locationWeight: 5,
+    remoteWeight: 5,
+    employmentTypeWeight: 5,
+    minimumScoreFilter: 0
+  });
+  const [retentionDays, setRetentionDays] = useState(180);
+  const [autoMarkStaleAfterDays, setAutoMarkStaleAfterDays] = useState(30);
+  const [preferInteractionsApi, setPreferInteractionsApi] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const [apiKeyInput, setApiKeyInput] = useState("");
+
+  const [restoreJsonText, setRestoreJsonText] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+
+  const [cleaningRetention, setCleaningRetention] = useState(false);
+  const [cleanupResult, setCleanupResult] = useState(null);
+
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const loadSettingsAndSecurity = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [s, sec] = await Promise.all([
+        getSettings(),
+        getSecurityInfo().catch(() => null)
+      ]);
+      setSettings(s);
+      setSecurityInfo(sec);
+      if (s?.matchingWeights) {
+        setWeights(s.matchingWeights);
+      }
+      if (s?.retentionDays !== undefined) setRetentionDays(s.retentionDays);
+      if (s?.autoMarkStaleAfterDays !== undefined) {
+        setAutoMarkStaleAfterDays(s.autoMarkStaleAfterDays);
+      }
+      if (s?.preferInteractionsApi !== undefined) {
+        setPreferInteractionsApi(Boolean(s.preferInteractionsApi));
+      }
+      setApiKeyInput(getStoredApiKey());
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSettingsAndSecurity();
+  }, [loadSettingsAndSecurity]);
+
+  const weightSum =
+    Number(weights.requiredSkillWeight || 0) +
+    Number(weights.preferredSkillWeight || 0) +
+    Number(weights.experienceWeight || 0) +
+    Number(weights.titleWeight || 0) +
+    Number(weights.locationWeight || 0) +
+    Number(weights.remoteWeight || 0) +
+    Number(weights.employmentTypeWeight || 0);
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    if (weightSum <= 0) {
+      notify("error", "Matching weights must sum to greater than 0.");
+      return;
+    }
+    if (retentionDays < 1 || retentionDays > 3650) {
+      notify("error", "Retention days must be between 1 and 3650.");
+      return;
+    }
+    if (autoMarkStaleAfterDays < 1 || autoMarkStaleAfterDays > 365) {
+      notify("error", "Auto-mark stale days must be between 1 and 365.");
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const updated = await updateSettings({
+        matchingWeights: {
+          requiredSkillWeight: Number(weights.requiredSkillWeight) || 0,
+          preferredSkillWeight: Number(weights.preferredSkillWeight) || 0,
+          experienceWeight: Number(weights.experienceWeight) || 0,
+          titleWeight: Number(weights.titleWeight) || 0,
+          locationWeight: Number(weights.locationWeight) || 0,
+          remoteWeight: Number(weights.remoteWeight) || 0,
+          employmentTypeWeight: Number(weights.employmentTypeWeight) || 0,
+          minimumScoreFilter: Number(weights.minimumScoreFilter) || 0
+        },
+        retentionDays: Number(retentionDays),
+        autoMarkStaleAfterDays: Number(autoMarkStaleAfterDays),
+        preferInteractionsApi
+      });
+      setSettings(updated);
+      if (onSettingsUpdated) onSettingsUpdated(updated);
+      notify("success", "Workspace matching and retention settings saved.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSaveApiKey = async () => {
+    setStoredApiKey(apiKeyInput);
+    if (onAuthKeyChanged) await onAuthKeyChanged();
+    await loadSettingsAndSecurity();
+    notify(
+      "success",
+      apiKeyInput.trim()
+        ? "Workspace API key saved in local browser storage."
+        : "Workspace API key cleared."
+    );
+  };
+
+  const handleDownloadBackup = async () => {
+    try {
+      await exportWorkspaceBackup();
+      notify("success", "Workspace JSON backup downloaded.");
+    } catch (err) {
+      notify("error", err.message);
+    }
+  };
+
+  const handleBackupFileSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setRestoreJsonText(text);
+      notify("info", `Loaded backup file "${file.name}". Review and click Restore Backup.`);
+    } catch {
+      notify("error", "Failed to read selected JSON file.");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    if (!restoreJsonText.trim()) {
+      notify("error", "Select or paste a JSON backup file before restoring.");
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(restoreJsonText);
+    } catch {
+      notify("error", "Backup content is not valid JSON.");
+      return;
+    }
+    setImporting(true);
+    try {
+      const result = await importWorkspaceBackup(parsed);
+      setImportResult(result);
+      if (onWorkspaceReset) await onWorkspaceReset();
+      notify("success", "Workspace backup imported successfully.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleRunCleanup = async () => {
+    setCleaningRetention(true);
+    try {
+      const result = await runRetentionCleanup();
+      setCleanupResult(result);
+      if (onWorkspaceReset) await onWorkspaceReset();
+      notify(
+        "success",
+        `Cleanup complete: ${result.jobsMarkedStale} marked stale, ${result.jobPostingsDeleted} expired jobs deleted.`
+      );
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setCleaningRetention(false);
+    }
+  };
+
+  const handleConfirmReset = async (phrase) => {
+    setResetting(true);
+    try {
+      const result = await resetWorkspace(true, phrase);
+      setResetModalOpen(false);
+      if (onWorkspaceReset) await onWorkspaceReset();
+      await loadSettingsAndSecurity();
+      notify(
+        "success",
+        `All local workspace data cleared (${result?.deletedFilesCount ?? 0} resume files removed).`
+      );
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  if (loading && !settings) {
+    return <LoadingState message="Loading workspace settings…" />;
+  }
+
+  return (
+    <div className="view-stack" data-testid="view-settings">
+      <ErrorBanner message={error} onRetry={loadSettingsAndSecurity} />
+
+      <div className="two-col-grid">
+        {/* Matching Weights & Retention */}
+        <section className="panel" aria-labelledby="matching-settings-heading">
+          <h2 id="matching-settings-heading">Matching Weights & Retention</h2>
+          <p className="hint">
+            Tune deterministic matching weights (total current sum:{" "}
+            <strong>{weightSum}</strong>) and automated stale/retention policies.
+          </p>
+
+          <form onSubmit={handleSaveSettings} className="view-stack-sm">
+            <div className="form-grid">
+              <label className="field">
+                Required Skills Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.requiredSkillWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      requiredSkillWeight: Number(e.target.value)
+                    }))
+                  }
+                  data-testid="weight-required-input"
+                />
+              </label>
+              <label className="field">
+                Preferred Skills Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.preferredSkillWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      preferredSkillWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Experience Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.experienceWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      experienceWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Title Relevance Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.titleWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      titleWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Location Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.locationWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      locationWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Remote / Work Mode Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.remoteWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      remoteWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Employment Type Weight
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.employmentTypeWeight}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      employmentTypeWeight: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+              <label className="field">
+                Default Minimum Score Filter (%)
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="control"
+                  value={weights.minimumScoreFilter}
+                  onChange={(e) =>
+                    setWeights((w) => ({
+                      ...w,
+                      minimumScoreFilter: Number(e.target.value)
+                    }))
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="form-grid">
+              <label className="field">
+                Retention Days (1–3650)
+                <input
+                  type="number"
+                  min="1"
+                  max="3650"
+                  className="control"
+                  value={retentionDays}
+                  onChange={(e) => setRetentionDays(Number(e.target.value))}
+                />
+              </label>
+              <label className="field">
+                Auto-Mark Stale After Days (1–365)
+                <input
+                  type="number"
+                  min="1"
+                  max="365"
+                  className="control"
+                  value={autoMarkStaleAfterDays}
+                  onChange={(e) => setAutoMarkStaleAfterDays(Number(e.target.value))}
+                />
+              </label>
+            </div>
+
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={preferInteractionsApi}
+                onChange={(e) => setPreferInteractionsApi(e.target.checked)}
+              />
+              Prefer Gemini Interactions API (recommended)
+            </label>
+
+            <button
+              type="submit"
+              className="btn"
+              disabled={savingSettings}
+              data-testid="save-settings-btn"
+            >
+              {savingSettings ? "Saving…" : "Save Settings"}
+            </button>
+          </form>
+        </section>
+
+        {/* Workspace Security */}
+        <section className="panel" aria-labelledby="security-heading">
+          <h2 id="security-heading">Workspace Security & API Key</h2>
+          <p className="hint">
+            Configure optional workspace authentication (<code>X-ApplyMate-Key</code> header) when <code>APPLYMATE_API_KEY</code> is enabled on the backend.
+          </p>
+
+          <label className="field">
+            Workspace API Key (optional)
+            <input
+              type="password"
+              className="control"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder="Optional workspace key"
+              data-testid="workspace-api-key-input"
+            />
+          </label>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={handleSaveApiKey}
+              data-testid="save-api-key-btn"
+            >
+              Save API Key
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                setApiKeyInput("");
+                setStoredApiKey("");
+                if (onAuthKeyChanged) onAuthKeyChanged();
+                notify("info", "API key cleared.");
+              }}
+            >
+              Clear
+            </button>
+          </div>
+
+          {securityInfo && (
+            <div className="info-box" style={{ marginTop: 16 }}>
+              <strong>Backend Security Snapshot</strong>
+              <ul className="compact-bullets">
+                <li>Local-only mode: {String(securityInfo.localOnlyMode)}</li>
+                <li>
+                  Workspace Auth Enabled:{" "}
+                  <strong>{String(securityInfo.workspaceAuthEnabled)}</strong>
+                </li>
+                <li>
+                  Gemini Configured:{" "}
+                  <strong>{String(securityInfo.gemini?.configured)}</strong> (
+                  {securityInfo.gemini?.model || "—"})
+                </li>
+                <li>Environment: {securityInfo.environment}</li>
+              </ul>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Data Management: Export, Restore, Cleanup, Reset */}
+      <section className="panel" aria-labelledby="data-mgmt-heading">
+        <h2 id="data-mgmt-heading">Data Management, Backup & Reset</h2>
+        <p className="hint">
+          Export all local profile, resume metadata, jobs, applications, and interview prep as JSON, restore a backup, clean expired postings, or reset the workspace.
+        </p>
+
+        <div className="actions" style={{ marginBottom: 18 }}>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={handleDownloadBackup}
+            data-testid="download-backup-btn"
+          >
+            Download Backup JSON
+          </button>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={handleRunCleanup}
+            disabled={cleaningRetention}
+            data-testid="run-cleanup-btn"
+          >
+            {cleaningRetention ? "Cleaning…" : "Run Retention Cleanup"}
+          </button>
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => setResetModalOpen(true)}
+            data-testid="open-reset-modal-btn"
+          >
+            Reset All Local Data
+          </button>
+        </div>
+
+        {cleanupResult && (
+          <div className="info-box" style={{ marginBottom: 16 }}>
+            <strong>Retention Cleanup Results:</strong> {cleanupResult.jobsMarkedStale} job(s) marked stale ·{" "}
+            {cleanupResult.jobPostingsDeleted} expired posting(s) deleted ·{" "}
+            {cleanupResult.aiUsageLogsDeleted} old AI log(s) deleted (cutoff:{" "}
+            {formatDateTime(cleanupResult.retentionCutoffUtc)}).
+          </div>
+        )}
+
+        <div className="entry-card">
+          <h3>Restore Workspace Backup JSON</h3>
+          <label className="field">
+            Upload Backup File (.json)
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="control"
+              onChange={handleBackupFileSelected}
+            />
+          </label>
+          <label className="field">
+            Or Paste Backup JSON
+            <textarea
+              className="control mono-textarea"
+              rows={5}
+              value={restoreJsonText}
+              onChange={(e) => setRestoreJsonText(e.target.value)}
+              placeholder='{"schemaVersion":"1.0", ...}'
+              data-testid="restore-json-input"
+            />
+          </label>
+          <button
+            type="button"
+            className="btn"
+            onClick={handleRestoreBackup}
+            disabled={importing}
+            data-testid="restore-backup-btn"
+          >
+            {importing ? "Importing…" : "Restore Backup JSON"}
+          </button>
+
+          {importResult && (
+            <div className="info-box" style={{ marginTop: 12 }}>
+              <strong>Backup Restored:</strong> Sources +{importResult.jobSourcesUpserted} ·
+              Resumes +{importResult.resumesUpserted} · Jobs +{importResult.jobPostingsUpserted} ·
+              Applications +{importResult.applicationsUpserted} · Prep +{importResult.interviewPrepItemsUpserted}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <ConfirmModal
+        open={resetModalOpen}
+        title="Reset All Local Data?"
+        description="This permanently deletes your candidate profile, uploaded resumes, tailored resumes, job sources, discovered jobs, applications, tasks, and interview prep data from local storage."
+        confirmLabel="Permanently Delete Everything"
+        tone="danger"
+        requirePhrase="DELETE ALL LOCAL DATA"
+        busy={resetting}
+        onConfirm={handleConfirmReset}
+        onCancel={() => setResetModalOpen(false)}
+      />
+    </div>
+  );
+}

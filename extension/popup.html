@@ -1,10 +1,550 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ApplyMate Autofill</title>
-<style>
-body{width:300px;margin:0;padding:18px;background:#0c1426;color:#eff3ff;font:14px system-ui}h1{font-size:19px;margin:0 0 4px}.muted{color:#a8b7d5;font-size:12px;line-height:1.5}button{width:100%;padding:11px;border:0;border-radius:9px;background:#91a2ff;color:#091126;font-weight:800;margin-top:14px;cursor:pointer}#status{margin-top:12px;min-height:32px;font-size:12px;color:#b7c7e8;line-height:1.45}.foot{font-size:11px;color:#8293b4;margin-top:12px}
-</style></head>
-<body><h1>ApplyMate <span style="color:#9eaeff">AI</span></h1><div class="muted">Local profile → supported form fields</div>
-<button id="fill">Fill empty fields</button><div id="status">Connects to your local ApplyMate API at localhost:5080.</div>
-<div class="foot">Review every field. This extension never clicks Submit or overwrites existing values.</div>
-<script src="popup.js"></script></body></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ApplyMate AI Autofill</title>
+  <style>
+    :root {
+      --bg: #0a1020;
+      --panel: #111b31;
+      --panel-2: #162441;
+      --line: #27395c;
+      --text: #f2f5ff;
+      --muted: #b0bfd9;
+      --brand: #91a2ff;
+      --brand-ink: #081126;
+      --green: #74e0b2;
+      --green-bg: #12332a;
+      --amber: #f7c978;
+      --amber-bg: #362811;
+      --danger: #ff9ca8;
+      --danger-bg: #3b1721;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      width: 410px;
+      max-width: 100vw;
+      margin: 0;
+      padding: 14px;
+      background: radial-gradient(ellipse at 10% 0%, #17254a 0%, transparent 45%), var(--bg);
+      color: var(--text);
+      font: 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      letter-spacing: -0.3px;
+    }
+
+    .brand h1 span {
+      color: var(--brand);
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .card {
+      background: linear-gradient(155deg, rgba(22, 36, 65, 0.96), rgba(14, 24, 44, 0.96));
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+
+    .row-between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #1d2e51;
+      border: 1px solid #334873;
+      color: #dce5ff;
+    }
+
+    .pill.ok {
+      background: var(--green-bg);
+      border-color: #2f6b58;
+      color: var(--green);
+    }
+
+    .pill.warn {
+      background: var(--amber-bg);
+      border-color: #70521f;
+      color: var(--amber);
+    }
+
+    .pill.error {
+      background: var(--danger-bg);
+      border-color: #7d3341;
+      color: var(--danger);
+    }
+
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      background: var(--brand);
+      color: var(--brand-ink);
+    }
+
+    .btn:hover:not(:disabled) {
+      filter: brightness(1.07);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn.secondary {
+      background: #1f3152;
+      color: #eaf0ff;
+      border-color: #354a73;
+    }
+
+    .btn.ghost {
+      background: transparent;
+      color: #d9e3ff;
+      border-color: #354a73;
+      padding: 5px 9px;
+      font-size: 11px;
+    }
+
+    .btn-block-row {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #d3def8;
+      margin-bottom: 4px;
+    }
+
+    .control {
+      width: 100%;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid #31456b;
+      background: #0b1427;
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .input-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .input-group .control {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .hint {
+      margin: 4px 0 0;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      color: #dce5ff;
+      margin-top: 8px;
+      cursor: pointer;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      margin-top: 2px;
+      flex-shrink: 0;
+      accent-color: var(--brand);
+    }
+
+    .alert {
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 12px;
+      margin-bottom: 10px;
+      border: 1px solid;
+    }
+
+    .alert.warn {
+      background: var(--amber-bg);
+      border-color: #7b5922;
+      color: #ffe3ad;
+    }
+
+    .alert.error {
+      background: var(--danger-bg);
+      border-color: #823645;
+      color: #ffd3da;
+    }
+
+    .alert.info {
+      background: #172a4f;
+      border-color: #36548a;
+      color: #dfEAff;
+    }
+
+    .alert strong {
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .page-title {
+      font-weight: 700;
+      font-size: 12px;
+      margin: 5px 0 2px;
+      word-break: break-word;
+    }
+
+    .page-meta {
+      font-size: 11px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    .snippet {
+      margin-top: 7px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: #0b1427;
+      border: 1px solid #26395d;
+      font-size: 11px;
+      color: var(--muted);
+      max-height: 68px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .stat-box {
+      background: #0d172c;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 7px 8px;
+      text-align: center;
+    }
+
+    .stat-box span {
+      display: block;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .stat-box strong {
+      font-size: 16px;
+      color: var(--text);
+    }
+
+    .report-group {
+      margin-top: 8px;
+      border-top: 1px solid var(--line);
+      padding-top: 8px;
+    }
+
+    .report-group summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      color: #dce5ff;
+      list-style-position: inside;
+    }
+
+    .field-list {
+      list-style: none;
+      margin: 7px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 185px;
+      overflow-y: auto;
+    }
+
+    .field-item {
+      background: #0c1528;
+      border: 1px solid #24375a;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+    }
+
+    .field-item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: #eef3ff;
+    }
+
+    .field-item-sub {
+      margin-top: 2px;
+      color: var(--muted);
+      word-break: break-word;
+    }
+
+    .tag {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .tag.ready {
+      background: var(--green-bg);
+      color: var(--green);
+    }
+
+    .tag.skip {
+      background: #1d2d4e;
+      color: #b8c9ec;
+    }
+
+    .tag.warn {
+      background: var(--amber-bg);
+      color: var(--amber);
+    }
+
+    .tag.danger {
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .foot {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    @media (max-width: 360px) {
+      body {
+        width: 100%;
+        padding: 10px;
+      }
+
+      .btn-block-row {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>ApplyMate <span>AI</span></h1>
+      <p>Local profile &rarr; safe form preview &amp; fill</p>
+    </div>
+    <div class="top-actions">
+      <button id="refresh-btn" class="btn ghost" type="button" aria-label="Refresh profile and page scan">Refresh</button>
+      <button id="settings-toggle" class="btn ghost" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="settings-panel" class="card hidden" aria-label="Extension settings">
+      <div class="row-between" style="margin-bottom:8px;">
+        <strong style="font-size:12px;">Local API &amp; Preferences</strong>
+        <button id="reset-settings-btn" class="btn ghost" type="button">Reset default</button>
+      </div>
+      <div style="margin-bottom:8px;">
+        <label class="field-label" for="api-url-input">Local ApplyMate API URL</label>
+        <input id="api-url-input" class="control" type="url" placeholder="http://localhost:5080" autocomplete="off">
+        <p class="hint">Restricted to http://localhost or http://127.0.0.1.</p>
+      </div>
+      <div style="margin-bottom:8px;">
+        <label class="field-label" for="api-key-input">Workspace API Key (optional X-ApplyMate-Key)</label>
+        <div class="input-group">
+          <input id="api-key-input" class="control" type="password" placeholder="Leave blank if API key auth is disabled" autocomplete="off">
+          <button id="toggle-key-visibility" class="btn ghost" type="button" aria-pressed="false">Show</button>
+        </div>
+      </div>
+      <label class="checkbox-row" for="pref-preview">
+        <input id="pref-preview" type="checkbox" checked>
+        <span>Automatically preview field matches on popup open</span>
+      </label>
+      <div id="settings-feedback" class="alert error hidden" role="alert" style="margin-top:8px;margin-bottom:0;"></div>
+      <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:6px;">
+        <button id="save-settings-btn" class="btn" type="button">Save settings</button>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Local workspace connection">
+      <div class="row-between">
+        <span id="connection-pill" class="pill">Connecting&hellip;</span>
+        <span id="api-origin-label" class="hint" style="margin:0;">http://localhost:5080</span>
+      </div>
+      <p id="candidate-summary" class="page-meta" style="margin:6px 0 0;">Loading candidate profile&hellip;</p>
+      <div id="api-error-banner" class="alert error hidden" role="alert" style="margin-top:8px;margin-bottom:0;"></div>
+    </section>
+
+    <section class="card" aria-label="Detected page context">
+      <div class="row-between">
+        <span style="font-size:11px;font-weight:700;color:#d3def8;">Active Tab</span>
+        <span id="ats-badge" class="pill">Scanning&hellip;</span>
+      </div>
+      <div id="page-title-text" class="page-title">Inspecting current form&hellip;</div>
+      <div id="page-meta-text" class="page-meta">Only safe visible metadata is read.</div>
+    </section>
+
+    <div id="blocker-alert" class="alert warn hidden" role="alert"></div>
+
+    <section id="cover-letter-section" class="card" aria-label="Cover letter and summary options">
+      <div id="suggested-app-banner" class="alert info hidden" style="margin-bottom:8px;">
+        <strong id="suggested-app-title">Matched tracked application</strong>
+        <span id="suggested-app-reason" style="display:block;font-size:11px;"></span>
+        <button id="use-suggested-btn" class="btn ghost" type="button" style="margin-top:6px;">Use suggested cover letter</button>
+      </div>
+
+      <label class="field-label" for="cover-letter-select">Prepared cover letter (from tracked applications)</label>
+      <select id="cover-letter-select" class="control">
+        <option value="">None (do not fill cover letter fields)</option>
+      </select>
+
+      <div id="cover-letter-preview" class="snippet hidden" aria-label="Selected cover letter preview"></div>
+
+      <label class="checkbox-row" for="confirm-cover-letter">
+        <input id="confirm-cover-letter" type="checkbox">
+        <span>Confirm filling selected cover letter into cover-letter fields</span>
+      </label>
+
+      <label class="checkbox-row" for="confirm-summary">
+        <input id="confirm-summary" type="checkbox">
+        <span>Confirm filling profile summary into summary / bio textareas</span>
+      </label>
+    </section>
+
+    <section class="card" aria-label="Safety controls and actions">
+      <label class="checkbox-row" for="allow-overwrite" style="margin-top:0;">
+        <input id="allow-overwrite" type="checkbox">
+        <span>Allow overwriting fields that already contain values (default: off)</span>
+      </label>
+
+      <div id="overwrite-warning" class="alert warn hidden" role="alert" style="margin-top:8px;margin-bottom:8px;">
+        <strong>Overwrite mode enabled</strong>
+        Existing values in matched fields will be replaced. Review every changed field carefully before submitting.
+      </div>
+
+      <div class="btn-block-row" style="margin-top:10px;">
+        <button id="preview-btn" class="btn secondary" type="button">Preview matches</button>
+        <button id="fill-btn" class="btn" type="button">Fill empty fields</button>
+      </div>
+
+      <div id="action-status" class="hint" role="status" aria-live="polite" style="margin-top:4px;">
+        Ready to preview fields on this page.
+      </div>
+    </section>
+
+    <section id="report-card" class="card hidden" aria-label="Field inspection report">
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span id="stat-primary-label">Ready</span>
+          <strong id="stat-primary-count">0</strong>
+        </div>
+        <div class="stat-box">
+          <span>Skipped</span>
+          <strong id="stat-skipped-count">0</strong>
+        </div>
+        <div class="stat-box">
+          <span>Manual / Gaps</span>
+          <strong id="stat-manual-count">0</strong>
+        </div>
+      </div>
+
+      <details id="group-primary" class="report-group" open>
+        <summary id="group-primary-title">Matched fields (0)</summary>
+        <ul id="list-primary" class="field-list"></ul>
+      </details>
+
+      <details id="group-manual" class="report-group" open>
+        <summary id="group-manual-title">Needs manual action / missing profile data (0)</summary>
+        <ul id="list-manual" class="field-list"></ul>
+      </details>
+
+      <details id="group-skipped" class="report-group">
+        <summary id="group-skipped-title">Skipped / protected fields (0)</summary>
+        <ul id="list-skipped" class="field-list"></ul>
+      </details>
+    </section>
+  </main>
+
+  <footer class="foot">
+    Human approval is required: ApplyMate fills reviewed fields only. It never uploads files, never bypasses CAPTCHAs or login gates, and never clicks Submit, Next, or Apply.
+  </footer>
+
+  <script src="autofill-core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

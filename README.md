@@ -1,44 +1,205 @@
 # ApplyMate AI
 
-A local-first, single-user AI job-search and assisted-application workspace.
+A local-first, single-user AI job-search and assisted-application workspace built with ASP.NET Core 10, PostgreSQL 17, Next.js 16, Google Gemini Interactions API, and a Chrome Manifest V3 autofill helper.
 
-## MVP features
-- PDF and DOCX resume upload, text extraction and editable profile parsing
-- Optional Gemini-powered structured resume extraction and tailored cover-letter drafting
-- PostgreSQL persistence using EF Core
-- Public Greenhouse and Lever job-board discovery (configure company board slugs)
-- Skill-based match scoring with an explanation and detected skill gaps
-- Saved jobs and application pipeline
-- Local Chrome extension to fill common form fields from the candidate profile
-- Human approval is mandatory: the extension fills fields only; it never submits forms
+Human review and explicit approval are mandatory across every workflow: ApplyMate AI never fabricates candidate facts, never marks an application submitted automatically, and never submits forms or bypasses login/CAPTCHA protections.
 
-## Build requirements
-- .NET 10 SDK; the API uses EF Core 10 and Npgsql 10.
-- PDF extraction uses the `PdfPig` package (0.1.16).
-- Node.js 22+ for the Next.js 16 frontend.
+---
 
-## Run with Docker
-1. Install Docker Desktop / Docker Engine with Compose and .NET 10 SDK for local builds.
-2. Copy `.env.example` to `.env`.
-3. Set `GEMINI_API_KEY` in `.env` (get a key from [Google AI Studio](https://aistudio.google.com/app/apikey)). Basic parsing still works without it.
-4. Run `docker compose up --build`.
-5. Open http://localhost:3000. API health: http://localhost:5080/health. OpenAPI: http://localhost:5080/openapi/v1.json.
+## Key Capabilities
 
-Data persists in Docker volumes. Services bind to localhost only. This is a personal local MVP, not hardened for public hosting or multiple users.
+- **Candidate Profile & Verification Queue**: Structured editing for contact links, summary, experience, skills, employment history, education, projects, achievements, certifications, work authorization, preferences, and voluntary compensation — with completeness scoring and a pending AI suggestions approval queue.
+- **Resume Version Management & Tailored Exports**: PDF and DOCX upload (magic-byte verified, path-safe local storage outside web roots), layout-aware text extraction, Gemini or deterministic parsing, version tracking, vacancy-grounded tailored resume generation, markdown editing, and ATS-friendly **PDF** and **DOCX** export.
+- **Google Gemini Interactions API Integration**: Server-side HTTP client targeting `/v1/interactions` (`gemini-4-hydrogen` default, configurable via `GEMINI_MODEL`), JSON-schema structured outputs, controlled retries, categorized error diagnostics, and PII-free token usage telemetry.
+- **Multi-Source Job Discovery & Deduplication**: Configurable board sources and adapters for **Greenhouse**, **Lever**, **Ashby**, **SmartRecruiters**, and **Remotive** with throttling, retries, `ExternalId`/`CanonicalKey`/`CanonicalUrl` deduplication, stale-job detection, and discovery run logs.
+- **Transparent Multi-Factor Job Matching**: Configurable weighted scoring across required skills, preferred skills, experience/seniority, job title relevance, location, work mode (Remote/Hybrid/Onsite), employment type, notice period, and compensation notes — with clear explanations (never presented as hiring probabilities) plus Save/Dismiss/Restore workflows.
+- **Application Pipeline & AI Assistant**: 12-stage configurable workflow (`Discovered` → `Withdrawn`), activity timeline events, follow-up task checklists, editable cover letters, screening question drafting with gap disclosures, recruiter outreach/follow-up/referral email drafts, and CSV/JSON exports.
+- **Interview Preparation & Analytics**: Job- and resume-grounded Technical, Behavioral, System Design, Coding, Resume Deep-Dive, and Vacancy-Specific questions with STAR outlines, practice answer storage, AI answer evaluation, conversion analytics, and due reminders.
+- **Data Portability & Security**: Localhost-bound Docker Compose services, optional `APPLYMATE_API_KEY` (`X-ApplyMate-Key` header), rate limiting, security headers, full JSON backup export/import, retention cleanup, and phrase-confirmed workspace reset.
+- **Chrome MV3 Extension**: Safe localhost-only profile/cover-letter loading, preview-before-fill, empty-field-only default, pre-filled & file-input protection, CAPTCHA/login blocker detection, and zero auto-submit behavior.
 
-## Configure job sources
-In the dashboard, add the public Greenhouse or Lever board slug used by a company's career page. For example, if a board URL is `boards.greenhouse.io/acme`, its slug is `acme`. Search is limited to the boards you configure; it does not crawl LinkedIn, Naukri or Indeed.
+---
 
-## Chrome autofill extension
-1. Open `chrome://extensions` and enable Developer mode.
-2. Choose **Load unpacked** and select the `extension` folder.
-3. Open a supported application form, choose the ApplyMate extension and select **Fill empty fields**.
-4. Review every field and submit the application yourself.
+## Architecture & Tech Stack
 
-The extension uses the local API at `http://localhost:5080`. It will not overwrite existing values or click Submit.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component boundaries and data flows.
 
-## Important limitations
-- Scanned/image-only PDFs are not OCR-processed.
-- Job coverage depends on the ATS boards that you configure and the public endpoints available for those boards.
-- AI output must be checked for accuracy. The Gemini key is used only by the API container; never commit it or expose it in frontend code. Avoid sending sensitive identifiers to the AI provider.
-- Authentication, a migration-managed production schema, and broad ATS-specific field adapters are required before any cloud/public deployment.
+- **Backend**: .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, EF Core 10, Npgsql 10, `UglyToad.PdfPig` (PDF parsing & export), `DocumentFormat.OpenXml` (DOCX parsing & export).
+- **Database**: PostgreSQL 17 (`postgres:17-alpine`) with EF Core migrations (`src/ApplyMate.Api/Persistence/Migrations/`).
+- **Frontend**: Next.js 16 (App Router, standalone build), React 19, custom accessible CSS, Vitest + React Testing Library.
+- **Extension**: Chrome Manifest V3 (`extension/`) + Node built-in test runner (`tests/extension/autofill.test.mjs`).
+- **E2E Testing**: Playwright (`tests/e2e/`).
+
+---
+
+## Repository Structure
+
+```text
+ApplyMate/
+├── .github/workflows/ci.yml        # GitHub Actions CI (API, Web, Extension, Compose)
+├── docker-compose.yml              # Local Postgres 17 + API + Web stack (127.0.0.1)
+├── .env.example                    # Environment variable template
+├── docs/ARCHITECTURE.md            # System architecture and data-flow overview
+├── extension/                      # Chrome Manifest V3 autofill extension + guide
+├── src/
+│   ├── ApplyMate.Api/              # ASP.NET Core 10 API, EF Core migrations, services
+│   └── ApplyMate.Web/              # Next.js 16 11-module dashboard + Vitest tests
+└── tests/
+    ├── ApplyMate.Api.Tests/        # xUnit unit & integration tests
+    ├── extension/                  # Extension DOM & safety tests
+    └── e2e/                        # Playwright full-journey E2E suite
+```
+
+---
+
+## Prerequisites
+
+- **Docker Desktop / Docker Engine** with Docker Compose (for full containerized stack)
+- **.NET 10 SDK** (`10.0.100+`, see `global.json`) for local API builds/tests
+- **Node.js 22+** and npm for frontend development, extension tests, and Playwright E2E
+
+---
+
+## Quick Start with Docker Compose
+
+1. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Edit `.env` and optionally set `GEMINI_API_KEY` (obtain from [Google AI Studio](https://aistudio.google.com/app/apikey)). All core deterministic, storage, discovery, matching, application tracking, and export workflows still run without a Gemini key.
+3. Build and start the stack:
+   ```bash
+   docker compose up -d --build
+   ```
+4. Verify services:
+   - Dashboard: http://localhost:3000
+   - API Health: http://localhost:5080/health (and `/health/live`, `/health/ready`)
+   - OpenAPI Spec: http://localhost:5080/openapi/v1.json
+5. Shut down cleanly (preserving database and resume volumes):
+   ```bash
+   docker compose down
+   ```
+
+---
+
+## Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | `local-dev-password` | PostgreSQL password used by `postgres` and `api` containers |
+| `GEMINI_API_KEY` | _(empty)_ | Server-side Gemini Developer API key (never exposed to browser/client code) |
+| `GEMINI_MODEL` | `gemini-4-hydrogen` | Configured Gemini model identifier (must support Interactions API) |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1` | Gemini API base URL (`POST {BaseUrl}/interactions`) |
+| `APPLYMATE_API_KEY` | _(empty)_ | Optional workspace key; when set, `/api/*` requests require `X-ApplyMate-Key` or `Bearer` token |
+
+---
+
+## Database Setup & EF Core Migrations
+
+Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Persistence/Migrations/`:
+- `20261212150803_InitialMvpSchema`
+- `20261212150954_FullPlatformSchema`
+
+On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines any legacy MVP `EnsureCreated` database without discarding existing rows, runs `MigrateAsync()`, and seeds default `CandidateProfile` (`Id=1`) and `WorkspaceSettings` (`Id=1`) records.
+
+To add or apply migrations locally against the Compose PostgreSQL container (`localhost:5433`):
+```bash
+dotnet ef database update --project src/ApplyMate.Api/ApplyMate.Api.csproj
+```
+
+---
+
+## Local Development (Without Containers for API/Web)
+
+1. Start PostgreSQL:
+   ```bash
+   docker compose up -d postgres
+   ```
+2. Run the API (port `5080`):
+   ```bash
+   ConnectionStrings__ApplyMate="Host=localhost;Port=5433;Database=applymate;Username=applymate;Password=local-dev-password" \
+   ASPNETCORE_URLS="http://127.0.0.1:5080" \
+   dotnet run --project src/ApplyMate.Api/ApplyMate.Api.csproj
+   ```
+3. Run the Next.js Web App (port `3000`):
+   ```bash
+   cd src/ApplyMate.Web
+   npm install
+   NEXT_PUBLIC_API_URL=http://localhost:5080 npm run dev
+   ```
+
+---
+
+## Job Source Configuration
+
+Navigate to **Discover Jobs** in the dashboard (or `POST /api/v1/jobs/sources`) to configure public boards:
+- **Greenhouse**: `boards.greenhouse.io/<slug>` -> provider `greenhouse`, slug `<slug>`
+- **Lever**: `jobs.lever.co/<slug>` -> provider `lever`, slug `<slug>`
+- **Ashby**: `jobs.ashbyhq.com/<slug>` -> provider `ashby`, slug `<slug>`
+- **SmartRecruiters**: `jobs.smartrecruiters.com/<slug>` -> provider `smartrecruiters`, slug `<slug>`
+- **Remotive**: Global remote tech feed -> provider `remotive`, optional keyword filter
+
+ApplyMate only accesses legitimate public ATS APIs/feeds. It never scrapes login-gated portals such as LinkedIn, Naukri, or Indeed.
+
+---
+
+## Chrome Autofill Extension
+
+See [extension/README.md](extension/README.md) for detailed instructions.
+
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select the `extension/` folder.
+3. Open a job application page, open the ApplyMate AI extension popup, click **Preview Fields**, review matched/manual items, and click **Fill Empty Fields**.
+4. Manually upload your resume file, review all values, and submit the application yourself.
+
+---
+
+## Running Automated Tests
+
+- **Backend Unit & Integration Tests (xUnit)**:
+  ```bash
+  dotnet test tests/ApplyMate.Api.Tests/ApplyMate.Api.Tests.csproj --configuration Release
+  ```
+- **Frontend Unit & Component Tests (Vitest + RTL)**:
+  ```bash
+  cd src/ApplyMate.Web && npm test
+  ```
+- **Chrome Extension Unit & DOM Safety Tests**:
+  ```bash
+  node --test tests/extension/autofill.test.mjs
+  ```
+- **End-to-End Playwright Suite (requires running stack on ports `3000` & `5080`)**:
+  ```bash
+  cd tests/e2e && npm install && npx playwright install chromium && npm run test:e2e
+  ```
+
+---
+
+## Data Backup & Restore
+
+- **Workspace JSON Export/Import**: Use **Settings → Data Management** (`GET /api/v1/data/export` and `POST /api/v1/data/import`).
+- **PostgreSQL Volume Backup**:
+  ```bash
+  docker compose exec -T postgres pg_dump -U applymate -d applymate > applymate-backup.sql
+  ```
+- **PostgreSQL Restore**:
+  ```bash
+  cat applymate-backup.sql | docker compose exec -T postgres psql -U applymate -d applymate
+  ```
+
+---
+
+## Troubleshooting
+
+- **API reports `Unavailable` on startup**: Check `docker compose logs api` and verify `postgres` is healthy (`docker compose ps`). `DatabaseStartupService` retries automatically and `/health/ready` returns `503` with diagnostics until migrations finish.
+- **Gemini errors**: Check **AI Assistant** or `/api/v1/ai/status` for configuration and error categories (`GEMINI_NOT_CONFIGURED`, `GEMINI_AUTH_FAILED`, `GEMINI_MODEL_UNAVAILABLE`, `GEMINI_RATE_LIMITED`). Verify `GEMINI_API_KEY` and `GEMINI_MODEL` in `.env` and restart `api` (`docker compose up -d api`).
+- **Extension cannot connect**: Ensure the API is running on `http://localhost:5080` and, if `APPLYMATE_API_KEY` is enabled, enter the matching key in the extension's Settings drawer.
+
+---
+
+## Known Limitations & Security Considerations
+
+- **Scanned/Image-Only PDFs**: OCR is not enabled; upload text-based PDFs or DOCX files.
+- **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs.
+- **Local Single-User Posture**: Docker ports bind to `127.0.0.1` only. Before any multi-user or public deployment, enable `APPLYMATE_API_KEY` (or full user authentication/RBAC), TLS termination, and restricted CORS origins.
+- **Human Verification Required**: AI outputs (parsed fields, suggestions, cover letters, screening drafts, interview feedback) may contain gaps or uncertainties and must be reviewed before use.

@@ -1,0 +1,85 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace ApplyMate.Api;
+
+public sealed class SecurityHeadersMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        context.Response.OnStarting(() =>
+        {
+            var headers = context.Response.Headers;
+            headers["X-Content-Type-Options"] = "nosniff";
+            headers["X-Frame-Options"] = "DENY";
+            headers["Referrer-Policy"] = "no-referrer";
+            headers["X-Permitted-Cross-Domain-Policies"] = "none";
+            headers["Cache-Control"] = "no-store";
+            return Task.CompletedTask;
+        });
+
+        await next(context);
+    }
+}
+
+public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration configuration, ILogger<WorkspaceAuthMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        // Only protect /api/* routes; allow CORS preflight, health probes, and OpenAPI docs.
+        if (HttpMethods.IsOptions(context.Request.Method) ||
+            !context.Request.Path.StartsWithSegments("/api"))
+        {
+            await next(context);
+            return;
+        }
+
+        var configuredKey = GetConfiguredWorkspaceKey(configuration);
+        if (string.IsNullOrWhiteSpace(configuredKey))
+        {
+            await next(context);
+            return;
+        }
+
+        var providedKey = context.Request.Headers["X-ApplyMate-Key"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(providedKey))
+        {
+            var auth = context.Request.Headers.Authorization.FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(auth) && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                providedKey = auth["Bearer ".Length..].Trim();
+        }
+
+        if (!ConstantTimeEquals(configuredKey, providedKey))
+        {
+            var correlationId = context.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? context.TraceIdentifier;
+            logger.LogWarning("Unauthorized API request rejected. Path={Path} CorrelationId={CorrelationId}",
+                context.Request.Path, correlationId);
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                "Workspace API key is missing or invalid. Provide X-ApplyMate-Key header.",
+                "UNAUTHORIZED",
+                correlationId));
+            return;
+        }
+
+        await next(context);
+    }
+
+    public static string? GetConfiguredWorkspaceKey(IConfiguration configuration)
+    {
+        var key = configuration["Security:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key))
+            key = configuration["APPLYMATE_API_KEY"];
+        return string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+    }
+
+    private static bool ConstantTimeEquals(string expected, string? actual)
+    {
+        if (string.IsNullOrEmpty(actual)) return false;
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var actualBytes = Encoding.UTF8.GetBytes(actual);
+        return expectedBytes.Length == actualBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
+}
