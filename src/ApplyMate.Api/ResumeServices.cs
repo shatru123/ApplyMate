@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml.Packaging;
@@ -12,7 +10,7 @@ public interface IResumeProfileParser
     Task<ResumeParseResult> ParseAsync(string text, CancellationToken cancellationToken);
 }
 
-public sealed class ResumeProfileParser(IHttpClientFactory clients, IConfiguration configuration) : IResumeProfileParser
+public sealed class ResumeProfileParser(GeminiApiClient gemini) : IResumeProfileParser
 {
     private static readonly string[] KnownSkills =
     [
@@ -25,30 +23,16 @@ public sealed class ResumeProfileParser(IHttpClientFactory clients, IConfigurati
 
     public async Task<ResumeParseResult> ParseAsync(string text, CancellationToken cancellationToken)
     {
-        var key = configuration["OpenAI:ApiKey"];
-        if (string.IsNullOrWhiteSpace(key)) return Fallback(text, "OPENAI_API_KEY is not configured; basic extraction was used.");
+        if (!gemini.IsConfigured)
+            return Fallback(text, "GEMINI_API_KEY is not configured; basic extraction was used.");
 
         try
         {
-            var client = clients.CreateClient("openai");
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
-            var payload = new
-            {
-                model = configuration["OpenAI:Model"] ?? "gpt-4.1-mini",
-                temperature = 0.1,
-                response_format = new { type = "json_object" },
-                messages = new object[]
-                {
-                    new { role = "system", content = "Extract a candidate profile from the supplied resume. Return JSON only with properties fullName,email,phone,headline,summary,yearsExperience,skills (string array),locations (string array),employmentHistory (array),education (array). Never invent facts. Use empty strings, arrays or 0 when data is absent. Do not infer protected characteristics." },
-                    new { role = "user", content = text[..Math.Min(text.Length, 22000)] }
-                }
-            };
-            using var response = await client.PostAsync(
-                (configuration["OpenAI:BaseUrl"] ?? "https://api.openai.com/v1").TrimEnd('/') + "/chat/completions",
-                new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"), cancellationToken);
-            response.EnsureSuccessStatusCode();
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            var json = document.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}";
+            var json = await gemini.GenerateTextAsync(
+                text[..Math.Min(text.Length, 22000)],
+                "Extract a candidate profile from the supplied resume. Return JSON only with properties fullName,email,phone,headline,summary,yearsExperience,skills (string array),locations (string array),employmentHistory (array),education (array). Never invent facts. Use empty strings, arrays or 0 when data is absent. Do not infer protected characteristics.",
+                jsonMode: true,
+                cancellationToken);
             using var result = JsonDocument.Parse(json);
             var root = result.RootElement;
             return new ResumeParseResult(
@@ -57,9 +41,13 @@ public sealed class ResumeProfileParser(IHttpClientFactory clients, IConfigurati
                 ReadStringList(root, "skills"), ReadStringList(root, "locations"),
                 ReadRawArray(root, "employmentHistory"), ReadRawArray(root, "education"), null);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
-            return Fallback(text, "AI parsing was unavailable; basic extraction was used. Review all fields.");
+            return Fallback(text, "Gemini parsing was unavailable; basic extraction was used. Review all fields.");
         }
     }
 

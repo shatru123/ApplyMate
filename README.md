@@ -4,7 +4,7 @@ A local-first, single-user AI job-search and assisted-application workspace.
 
 ## MVP features
 - PDF and DOCX resume upload, text extraction and editable profile parsing
-- Optional OpenAI-compatible structured resume extraction and tailored cover-letter drafting
+- Optional Gemini-powered structured resume extraction and tailored cover-letter drafting
 - PostgreSQL persistence using EF Core
 - Public Greenhouse and Lever job-board discovery (configure company board slugs)
 - Skill-based match scoring with an explanation and detected skill gaps
@@ -20,7 +20,7 @@ A local-first, single-user AI job-search and assisted-application workspace.
 ## Run with Docker
 1. Install Docker Desktop / Docker Engine with Compose and .NET 10 SDK for local builds.
 2. Copy `.env.example` to `.env`.
-3. Optionally set `OPENAI_API_KEY`; basic parsing works without it.
+3. Set `GEMINI_API_KEY` in `.env` (get a key from [Google AI Studio](https://aistudio.google.com/app/apikey)). Basic parsing still works without it.
 4. Run `docker compose up --build`.
 5. Open http://localhost:3000. API health: http://localhost:5080/health. OpenAPI: http://localhost:5080/openapi/v1.json.
 
@@ -40,5 +40,5 @@ The extension uses the local API at `http://localhost:5080`. It will not overwri
 ## Important limitations
 - Scanned/image-only PDFs are not OCR-processed.
 - Job coverage depends on the ATS boards that you configure and the public endpoints available for those boards.
-- AI output must be checked for accuracy. Do not provide credentials or sensitive identifiers to the AI provider.
+- AI output must be checked for accuracy. The Gemini key is used only by the API container; never commit it or expose it in frontend code. Avoid sending sensitive identifiers to the AI provider.
 - Authentication, a migration-managed production schema, and broad ATS-specific field adapters are required before any cloud/public deployment.

@@ -1,11 +1,10 @@
 using ApplyMate.Api;
 using Microsoft.EntityFrameworkCore;
-using System.Text;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
-builder.Services.AddHttpClient("openai", c => c.Timeout = TimeSpan.FromSeconds(45));
+builder.Services.AddHttpClient<GeminiApiClient>(c => c.Timeout = TimeSpan.FromSeconds(45));
 builder.Services.AddHttpClient("jobs", c => c.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddScoped<IResumeProfileParser, ResumeProfileParser>();
 builder.Services.AddScoped<JobDiscoveryService>();
@@ -214,22 +213,31 @@ app.MapPut("/api/v1/applications/{id:guid}", async (Guid id, UpdateApplicationRe
     return Results.Ok(application);
 });
 
-app.MapPost("/api/v1/applications/{id:guid}/draft-cover-letter", async (Guid id, AppDbContext db, IHttpClientFactory clients, IConfiguration config, CancellationToken ct) =>
+app.MapPost("/api/v1/applications/{id:guid}/draft-cover-letter", async (Guid id, AppDbContext db, GeminiApiClient gemini, CancellationToken ct) =>
 {
     var application = await db.JobApplications.Include(x => x.JobPosting).FirstOrDefaultAsync(x => x.Id == id, ct);
     if (application?.JobPosting is null) return Results.NotFound();
     var profile = await db.CandidateProfiles.FindAsync([1], ct) ?? new CandidateProfile { Id = 1 };
-    var key = config["OpenAI:ApiKey"];
-    if (string.IsNullOrWhiteSpace(key)) return Results.BadRequest(new { error = "Configure OPENAI_API_KEY to generate a cover letter." });
-    var http = clients.CreateClient("openai");
-    http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+    if (!gemini.IsConfigured)
+        return Results.BadRequest(new { error = "Configure GEMINI_API_KEY to generate a cover letter." });
+
     var prompt = $"Write a concise, tailored cover letter using only these facts. Candidate: {profile.FullName}; headline: {profile.Headline}; years experience: {profile.YearsExperience}; skills: {string.Join(", ", profile.Skills)}; summary: {profile.Summary}. Job: {application.JobPosting.Title} at {application.JobPosting.Company}. Description: {application.JobPosting.Description[..Math.Min(5000, application.JobPosting.Description.Length)]}. Do not invent achievements, metrics, employers or qualifications.";
-    var body = new { model = config["OpenAI:Model"] ?? "gpt-4.1-mini", messages = new[] { new { role = "user", content = prompt } }, temperature = 0.4 };
-    using var response = await http.PostAsync((config["OpenAI:BaseUrl"] ?? "https://api.openai.com/v1").TrimEnd('/') + "/chat/completions",
-        new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"), ct);
-    if (!response.IsSuccessStatusCode) return Results.Problem("The AI provider could not generate a cover letter.", statusCode: 502);
-    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-    application.CoverLetter = json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
+    try
+    {
+        application.CoverLetter = await gemini.GenerateTextAsync(
+            prompt,
+            "You write accurate, concise job application cover letters. Use only facts supplied by the user. Do not add unsupported claims.",
+            jsonMode: false,
+            ct);
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch
+    {
+        return Results.Problem("Gemini could not generate a cover letter. Check the API key, model availability and quota, then try again.", statusCode: 502);
+    }
     application.UpdatedAtUtc = DateTime.UtcNow;
     await db.SaveChangesAsync(ct);
     return Results.Ok(new { coverLetter = application.CoverLetter });

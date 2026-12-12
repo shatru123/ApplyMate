@@ -22,9 +22,9 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__ApplyMate: Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=${POSTGRES_PASSWORD:-local-dev-password}
       Storage__ResumePath: /app/data/resumes
-      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
-      OpenAI__Model: ${OPENAI_MODEL:-gpt-4.1-mini}
-      OpenAI__BaseUrl: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      Gemini__ApiKey: ${GEMINI_API_KEY:-}
+      Gemini__Model: ${GEMINI_MODEL:-gemini-3.8-flash}
+      Gemini__BaseUrl: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
     volumes:
       - applymate_files:/app/data
     ports:
