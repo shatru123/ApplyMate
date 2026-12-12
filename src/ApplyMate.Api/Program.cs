@@ -10,8 +10,15 @@ builder.Services.AddHttpClient("jobs", c => c.Timeout = TimeSpan.FromSeconds(20)
 builder.Services.AddScoped<IResumeProfileParser, ResumeProfileParser>();
 builder.Services.AddScoped<JobDiscoveryService>();
 
-builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("ApplyMate")
-    ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password"));
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddDbContext<AppDbContext>(o => o.UseInMemoryDatabase("ApplyMateTests"));
+}
+else
+{
+    builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("ApplyMate")
+        ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password"));
+}
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
     policy => policy.WithOrigins("http://localhost:3000", "http://127.0.0.1:3000")
@@ -24,7 +31,7 @@ app.MapOpenApi();
 var resumeRoot = builder.Configuration["Storage:ResumePath"] ?? Path.Combine(app.Environment.ContentRootPath, "data", "resumes");
 Directory.CreateDirectory(resumeRoot);
 
-// Local-only personal workspace: startup waits for Postgres and creates the MVP schema.
+// Local-only personal workspace: wait for Postgres and create the MVP schema.
 for (var attempt = 1; attempt <= 20; attempt++)
 {
     try
