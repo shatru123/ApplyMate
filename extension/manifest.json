@@ -1,9 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "ApplyMate AI Autofill",
-  "version": "0.1.0",
-  "description": "Fill common job application fields from your local ApplyMate profile. Never submits forms.",
-  "permissions": ["activeTab", "scripting"],
-  "host_permissions": ["http://localhost:5080/*", "http://127.0.0.1:5080/*"],
-  "action": { "default_popup": "popup.html" }
-}
