@@ -98,7 +98,7 @@ public static class ResumeTextExtractor
         if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase))
         {
             using var document = WordprocessingDocument.Open(path, false);
-            return document.MainDocumentPart?.Document.Body?.InnerText ?? "";
+            return document.MainDocumentPart?.Document?.Body?.InnerText ?? "";
         }
         throw new InvalidOperationException("Only PDF and DOCX files are supported.");
     }
