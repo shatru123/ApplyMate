@@ -1,0 +1,41 @@
+name: ApplyMate CI
+on:
+  push:
+    branches: [main, "mvp/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Restore and test API
+        run: dotnet test tests/ApplyMate.Api.Tests/ApplyMate.Api.Tests.csproj --configuration Release
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web dependencies
+        working-directory: src/ApplyMate.Web
+        run: npm install --no-audit --no-fund
+      - name: Build frontend
+        working-directory: src/ApplyMate.Web
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:5080
+        run: npm run build
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
