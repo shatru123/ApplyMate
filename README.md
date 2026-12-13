@@ -90,7 +90,7 @@ ApplyMate/
 | `GEMINI_API_KEY` | _(empty)_ | Server-side Gemini Developer API key (never exposed to browser/client code) |
 | `GEMINI_MODEL` | `gemini-4-hydrogen` | Configured Gemini model identifier (must support Interactions API) |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1` | Gemini API base URL (`POST {BaseUrl}/interactions`) |
-| `APPLYMATE_API_KEY` | _(empty)_ | Workspace key; required for Chrome extension access. When set, all `/api/*` requests require `X-ApplyMate-Key` or `Bearer` token |
+| `APPLYMATE_API_KEY` | _(empty)_ | Workspace key; required for Chrome extension access. Extension-origin requests require `X-ApplyMate-Key` or `Bearer` token; configured local dashboard origins remain usable |
 | `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
 | `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
 | `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5080` / `3000` | Host ports; use `5081` / `3001` for the disposable E2E stack |
@@ -198,7 +198,7 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 
 ## Data Backup & Restore
 
-- **Workspace JSON Export/Import**: Use **Settings → Data Management** (`GET /api/v1/data/export` and `POST /api/v1/data/import`). Schema 1.1 embeds each original PDF/DOCX attachment as base64 and verifies its size and SHA-256 on restore. Portable resume attachments are limited to 75 MB per workspace export. Legacy 1.0 imports remain supported but cannot recreate original file bytes that were not included.
+- **Workspace JSON Export/Import**: Use **Settings → Data Management** (`GET /api/v1/data/export` and `POST /api/v1/data/import`). Schema 1.1 embeds each original PDF/DOCX attachment as base64 and verifies its size and SHA-256 on restore. Portable resume attachments are limited to 60 MB per workspace export. Legacy 1.0 imports remain supported but cannot recreate original file bytes that were not included.
 - **PostgreSQL Volume Backup**:
   ```bash
   docker compose exec -T postgres pg_dump -U applymate -d applymate > applymate-backup.sql
