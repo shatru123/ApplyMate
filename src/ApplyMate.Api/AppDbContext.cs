@@ -6,10 +6,15 @@ public sealed class AppDbContext : DbContext
 {
     private readonly WorkspaceContext _workspaceContext;
 
-    public AppDbContext(DbContextOptions<AppDbContext> options, WorkspaceContext? workspaceContext = null)
+    public AppDbContext(DbContextOptions<AppDbContext> options)
+        : this(options, new WorkspaceContext())
+    {
+    }
+
+    public AppDbContext(DbContextOptions<AppDbContext> options, WorkspaceContext workspaceContext)
         : base(options)
     {
-        _workspaceContext = workspaceContext ?? new WorkspaceContext();
+        _workspaceContext = workspaceContext ?? throw new ArgumentNullException(nameof(workspaceContext));
     }
 
     public override int SaveChanges()
