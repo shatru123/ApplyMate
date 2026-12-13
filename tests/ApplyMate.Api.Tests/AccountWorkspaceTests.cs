@@ -26,7 +26,8 @@ public sealed class AccountWorkspaceTests
     {
         using var factory = new ApplyMateApiFactory(configOverrides: new Dictionary<string, string?>
         {
-            ["Security:RequireAuthentication"] = "true"
+            ["Security:RequireAuthentication"] = "true",
+            ["APPLYMATE_EXTENSION_ID"] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         });
         using var candidateA = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
         using var candidateB = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
@@ -80,6 +81,19 @@ public sealed class AccountWorkspaceTests
         Assert.NotNull(sourcesA);
         Assert.Single(sourcesA);
         Assert.Equal("candidate-alpha-board", sourcesA[0].BoardSlug);
+
+        var keyResponse = await candidateA.PostAsync("/api/v1/auth/extension-key", null);
+        Assert.Equal(HttpStatusCode.OK, keyResponse.StatusCode);
+        var keyPayload = await keyResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var extensionKey = keyPayload.GetProperty("apiKey").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(extensionKey));
+
+        using var extensionClient = factory.CreateClient();
+        extensionClient.DefaultRequestHeaders.Add("Origin", "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        extensionClient.DefaultRequestHeaders.Add("X-ApplyMate-Key", extensionKey);
+        var extensionProfile = await extensionClient.GetFromJsonAsync<CandidateProfileResponse>("/api/v1/candidate/profile");
+        Assert.NotNull(extensionProfile);
+        Assert.Equal("Candidate Alpha", extensionProfile.FullName);
     }
 
     [Fact]
