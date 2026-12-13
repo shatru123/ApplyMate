@@ -27,7 +27,8 @@ public sealed class ApiSmokeTests(ApplyMateApiFactory factory) : IClassFixture<A
             "Backend engineer profile", 7, ["C#", ".NET", "PostgreSQL"], ["Remote"],
             true, "60 days", null, "[]", "[]");
         var put = await client.PutAsJsonAsync("/api/v1/candidate/profile", request);
-        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var putBody = await put.Content.ReadAsStringAsync();
+        Assert.True(put.StatusCode == HttpStatusCode.OK, $"{put.StatusCode}: {putBody}");
 
         var profile = await client.GetFromJsonAsync<CandidateProfile>("/api/v1/candidate/profile");
         Assert.NotNull(profile);
