@@ -6,6 +6,10 @@ public sealed class AppDbContext : DbContext
 {
     private readonly WorkspaceContext _workspaceContext;
 
+    // EF Core parameterizes DbContext instance members in global filters.
+    // Going through this property avoids capturing a scoped WorkspaceContext in the cached model.
+    public Guid CurrentWorkspaceId => _workspaceContext.WorkspaceId;
+
     public AppDbContext(DbContextOptions<AppDbContext> options)
         : this(options, new WorkspaceContext())
     {
@@ -109,7 +113,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<CandidateProfile>(e =>
         {
             e.HasKey(x => new { x.WorkspaceId, x.Id });
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.Property(x => x.FullName).HasMaxLength(200);
             e.Property(x => x.Email).HasMaxLength(254);
             e.Property(x => x.Phone).HasMaxLength(50);
@@ -139,7 +143,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<CandidateSuggestion>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => x.Status);
             e.Property(x => x.FieldName).HasMaxLength(100);
             e.Property(x => x.Rationale).HasMaxLength(1000);
@@ -154,7 +158,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<ResumeDocument>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => x.UploadedAtUtc);
             e.Property(x => x.FileName).HasMaxLength(255);
             e.Property(x => x.StoragePath).HasMaxLength(1000);
@@ -171,7 +175,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<TailoredResume>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => x.JobPostingId);
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.TargetRole).HasMaxLength(300);
@@ -189,7 +193,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<JobSource>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.WorkspaceId, x.Provider, x.BoardSlug }).IsUnique();
             e.Property(x => x.Provider).HasMaxLength(40);
             e.Property(x => x.BoardSlug).HasMaxLength(120);
@@ -202,7 +206,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<DiscoveryRun>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => x.StartedAtUtc);
             e.Property(x => x.Status).HasMaxLength(40);
         });
@@ -210,7 +214,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<JobPosting>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.WorkspaceId, x.ExternalId }).IsUnique();
             e.HasIndex(x => x.CanonicalKey);
             e.HasIndex(x => new { x.IsSaved, x.IsDismissed, x.IsStale });
@@ -240,7 +244,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<JobApplication>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.WorkspaceId, x.JobPostingId }).IsUnique();
             e.HasIndex(x => x.Status);
             e.HasIndex(x => x.FollowUpAtUtc);
@@ -270,7 +274,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<ApplicationEvent>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.JobApplicationId, x.CreatedAtUtc });
             e.Property(x => x.EventType).HasMaxLength(60);
             e.Property(x => x.FromStage).HasMaxLength(50);
@@ -285,7 +289,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<FollowUpTask>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.IsCompleted, x.DueAtUtc });
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.Notes).HasMaxLength(1000);
@@ -298,7 +302,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<InterviewPrepItem>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => new { x.JobApplicationId, x.Category });
             e.HasIndex(x => x.JobPostingId);
             e.Property(x => x.Category).HasMaxLength(50);
@@ -316,13 +320,13 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<WorkspaceSettings>(e =>
         {
             e.HasKey(x => new { x.WorkspaceId, x.Id });
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
         });
 
         modelBuilder.Entity<AiUsageLog>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasQueryFilter(x => x.WorkspaceId == _workspaceContext.WorkspaceId);
+            e.HasQueryFilter(x => x.WorkspaceId == CurrentWorkspaceId);
             e.HasIndex(x => x.CreatedAtUtc);
             e.Property(x => x.Workflow).HasMaxLength(80);
             e.Property(x => x.Model).HasMaxLength(100);
