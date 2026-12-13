@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -365,6 +366,72 @@ public sealed class ProfileAndResumeTests
         using var wordDoc = WordprocessingDocument.Open(ms, false);
         var docText = wordDoc.MainDocumentPart?.Document?.Body?.InnerText ?? "";
         Assert.Contains("Jane Verified", docText);
+    }
+
+    [Fact]
+    public async Task Workspace_backup_restores_original_resume_bytes_and_sha256()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"applymate_backup_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            using var factory = new ApplyMateApiFactory(new Dictionary<string, string?>
+            {
+                ["Storage:ResumePath"] = tempRoot
+            });
+            using var client = factory.CreateClient();
+
+            var pdfBytes = BuildSamplePdfBytes(
+                "Backup Candidate",
+                "backup@example.com",
+                "Senior .NET Engineer",
+                "C# ASP.NET Core PostgreSQL Docker");
+
+            Guid resumeId;
+            using (var form = new MultipartFormDataContent())
+            {
+                var content = new ByteArrayContent(pdfBytes);
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+                form.Add(content, "file", "backup-candidate.pdf");
+                form.Add(new StringContent("Portable Backup Resume"), "versionLabel");
+
+                var uploadResponse = await client.PostAsync("/api/v1/resumes", form);
+                Assert.Equal(HttpStatusCode.OK, uploadResponse.StatusCode);
+                var upload = await uploadResponse.Content.ReadFromJsonAsync<ResumeUploadResponse>();
+                Assert.NotNull(upload);
+                resumeId = upload.ResumeId;
+            }
+
+            var exportResponse = await client.GetAsync("/api/v1/data/export");
+            Assert.Equal(HttpStatusCode.OK, exportResponse.StatusCode);
+            using var backup = JsonDocument.Parse(await exportResponse.Content.ReadAsStringAsync());
+            var root = backup.RootElement;
+            Assert.Equal("1.1", root.GetProperty("schemaVersion").GetString());
+            var resumeBackup = root.GetProperty("resumes").EnumerateArray().Single();
+            Assert.Equal(Convert.ToBase64String(pdfBytes), resumeBackup.GetProperty("fileContentBase64").GetString());
+            Assert.DoesNotContain("StoragePath", resumeBackup.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+            var expectedHash = Convert.ToHexString(SHA256.HashData(pdfBytes)).ToLowerInvariant();
+            Assert.Equal(expectedHash, resumeBackup.GetProperty("fileSha256").GetString());
+
+            var resetResponse = await client.PostAsJsonAsync(
+                "/api/v1/data/reset",
+                new ConfirmResetRequest(true, "DELETE ALL LOCAL DATA"));
+            Assert.Equal(HttpStatusCode.OK, resetResponse.StatusCode);
+
+            var importResponse = await client.PostAsJsonAsync("/api/v1/data/import", root);
+            Assert.Equal(HttpStatusCode.OK, importResponse.StatusCode);
+
+            var downloadResponse = await client.GetAsync($"/api/v1/resumes/{resumeId}/download");
+            Assert.Equal(HttpStatusCode.OK, downloadResponse.StatusCode);
+            var restoredBytes = await downloadResponse.Content.ReadAsByteArrayAsync();
+            Assert.Equal(pdfBytes, restoredBytes);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 
     private static async Task<JobPosting> SeedJobAsync(ApplyMateApiFactory factory, string externalId, string title, string company, List<string> skills)
