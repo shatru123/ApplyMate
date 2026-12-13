@@ -3,7 +3,7 @@ using System.Security.Claims;
 namespace ApplyMate.Api;
 
 /// <summary>Applies authenticated workspace isolation before endpoint services resolve DbContext.</summary>
-public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfiguration configuration)
+public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfiguration configuration, IHostEnvironment environment)
 {
     public async Task InvokeAsync(HttpContext context, WorkspaceContext workspace)
     {
@@ -13,7 +13,10 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
             path.StartsWithSegments("/openapi") ||
             path.StartsWithSegments("/api/v1/auth");
 
-        if (!isPublicEndpoint && configuration.GetValue("Security:RequireAuthentication", true))
+        var requireAuthentication = configuration.GetValue<bool?>("Security:RequireAuthentication")
+            ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
+
+        if (!isPublicEndpoint && requireAuthentication)
         {
             if (context.User.Identity?.IsAuthenticated != true)
             {
