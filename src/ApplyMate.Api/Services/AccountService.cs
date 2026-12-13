@@ -49,6 +49,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         var profile = new CandidateProfile
         {
             Id = 1,
+            WorkspaceId = workspace.Id,
             FullName = ValidationHelpers.SanitizeBounded(request.FullName, 200),
             Email = email,
             UpdatedAtUtc = DateTime.UtcNow
@@ -59,6 +60,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         db.WorkspaceSettings.Add(new WorkspaceSettings
         {
             Id = 1,
+            WorkspaceId = workspace.Id,
             AllowedStageTransitionsJson = System.Text.Json.JsonSerializer.Serialize(ApplicationStages.DefaultTransitions),
             UpdatedAtUtc = DateTime.UtcNow
         });
