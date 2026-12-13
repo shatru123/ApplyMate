@@ -54,7 +54,7 @@ public static class ApplicationStages
 public sealed class CandidateProfile
 {
     [JsonIgnore]
-    public Guid WorkspaceId { get; set; }
+    public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
     public int Id { get; set; } = 1;
     public string FullName { get; set; } = "";
     public string Email { get; set; } = "";
@@ -347,7 +347,7 @@ public sealed class InterviewPrepItem
 public sealed class WorkspaceSettings
 {
     [JsonIgnore]
-    public Guid WorkspaceId { get; set; }
+    public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
     public int Id { get; set; } = 1;
     public string MatchingWeightsJson { get; set; } =
         """{"requiredSkillWeight":45,"preferredSkillWeight":15,"experienceWeight":15,"titleWeight":10,"locationWeight":5,"remoteWeight":5,"employmentTypeWeight":5,"minimumScoreFilter":0}""";
