@@ -52,6 +52,7 @@ public static class WorkspaceSchemaInitializer
             ALTER TABLE "FollowUpTasks" ADD COLUMN IF NOT EXISTS "WorkspaceId" uuid NOT NULL DEFAULT 'a88a4a8f-47a1-4ee6-9f9a-8ecf51ed9a01';
             ALTER TABLE "InterviewPrepItems" ADD COLUMN IF NOT EXISTS "WorkspaceId" uuid NOT NULL DEFAULT 'a88a4a8f-47a1-4ee6-9f9a-8ecf51ed9a01';
             ALTER TABLE "WorkspaceSettings" ADD COLUMN IF NOT EXISTS "WorkspaceId" uuid NOT NULL DEFAULT 'a88a4a8f-47a1-4ee6-9f9a-8ecf51ed9a01';
+            ALTER TABLE "UserAccounts" ADD COLUMN IF NOT EXISTS "ExtensionApiKeyHash" character varying(64) NULL;
             ALTER TABLE "AiUsageLogs" ADD COLUMN IF NOT EXISTS "WorkspaceId" uuid NOT NULL DEFAULT 'a88a4a8f-47a1-4ee6-9f9a-8ecf51ed9a01';
 
             ALTER TABLE "CandidateProfiles" DROP CONSTRAINT IF EXISTS "PK_CandidateProfiles";
