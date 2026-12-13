@@ -204,7 +204,7 @@ public sealed class DatabaseStartupService(
 
         if (!await db.CandidateProfiles.AnyAsync(x => x.Id == 1, cancellationToken))
         {
-            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, UpdatedAtUtc = DateTime.UtcNow });
+            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, WorkspaceId = WorkspaceContext.LocalWorkspaceId, UpdatedAtUtc = DateTime.UtcNow });
         }
 
         if (!await db.WorkspaceSettings.AnyAsync(x => x.Id == 1, cancellationToken))
@@ -212,6 +212,7 @@ public sealed class DatabaseStartupService(
             db.WorkspaceSettings.Add(new WorkspaceSettings
             {
                 Id = 1,
+                WorkspaceId = WorkspaceContext.LocalWorkspaceId,
                 AllowedStageTransitionsJson = System.Text.Json.JsonSerializer.Serialize(ApplicationStages.DefaultTransitions),
                 UpdatedAtUtc = DateTime.UtcNow
             });
