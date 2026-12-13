@@ -181,7 +181,8 @@ public sealed partial class JobDiscoveryService
         if (terms.Count == 0)
             return request;
 
-        var generated = string.Join(" ", terms);
+        // Comma-separated clauses are OR-matched by MatchesKeywords; each phrase remains intact.
+        var generated = string.Join(", ", terms);
         if (generated.Length > 250)
             generated = generated[..250];
 
