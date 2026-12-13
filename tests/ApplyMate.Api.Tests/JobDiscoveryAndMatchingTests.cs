@@ -415,7 +415,7 @@ public sealed class JobDiscoveryAndMatchingTests
         Assert.NotNull(savedJobs);
         Assert.Equal(2, savedJobs.Count);
         Assert.All(savedJobs, job => Assert.Equal("Job aggregator", job.SourceType));
-        Assert.All(savedJobs, job => Assert.Contains("verify", job.SourceTrustNote, StringComparison.OrdinalIgnoreCase));
+        Assert.All(savedJobs, job => Assert.Contains("verified", job.SourceTrustNote, StringComparison.OrdinalIgnoreCase));
     }
 
     private static HttpResponseMessage JsonResponse(object payload) =>
