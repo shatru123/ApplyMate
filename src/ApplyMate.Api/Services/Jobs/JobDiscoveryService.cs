@@ -107,8 +107,15 @@ public sealed partial class JobDiscoveryService
             throw new DuplicateJobSourceException($"A job source for '{providerKey}/{slug}' already exists.");
         }
 
+        var defaultDisplayName = providerKey switch
+        {
+            "remotive" => "Remotive Remote Jobs",
+            "adzuna" => "Adzuna India Jobs",
+            "jooble" => "Jooble India Jobs",
+            _ => provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : $"{providerKey} Jobs"
+        };
         var displayName = ValidationHelpers.SanitizeOptionalBounded(request.DisplayName, 200)
-            ?? (provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : "Remotive Remote Jobs");
+            ?? defaultDisplayName;
 
         var source = new JobSource
         {
