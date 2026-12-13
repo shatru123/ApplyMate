@@ -46,9 +46,9 @@ services:
     build:
       context: ./src/ApplyMate.Web
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:5080
+        NEXT_PUBLIC_API_URL: ${APPLYMATE_PUBLIC_API_URL:-http://localhost:5080}
     environment:
-      NEXT_PUBLIC_API_URL: http://localhost:5080
+      NEXT_PUBLIC_API_URL: ${APPLYMATE_PUBLIC_API_URL:-http://localhost:5080}
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
     healthcheck:
