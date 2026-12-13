@@ -94,6 +94,17 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             account.CreatedAtUtc);
     }
 
+    public async Task<string> GenerateExtensionApiKeyAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        var rawKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        account.ExtensionApiKeyHash = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(rawKey))).ToLowerInvariant();
+        await db.SaveChangesAsync(ct);
+        return rawKey;
+    }
+
     public static string HashPassword(string password)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
