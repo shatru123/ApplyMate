@@ -235,6 +235,8 @@ export const registerAccount = (payload) => apiFetch("/api/v1/auth/register", { 
 export const loginAccount = (payload) => apiFetch("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) });
 export const logoutAccount = () => apiFetch("/api/v1/auth/logout", { method: "POST" });
 export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
+export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
+export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
 
 // Profile & Suggestions
 export const getProfile = () => apiFetch("/api/v1/candidate/profile");
