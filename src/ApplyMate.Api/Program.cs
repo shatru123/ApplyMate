@@ -82,6 +82,8 @@ builder.Services.AddSingleton<IJobSourceProvider, LeverJobProvider>();
 builder.Services.AddSingleton<IJobSourceProvider, AshbyJobProvider>();
 builder.Services.AddSingleton<IJobSourceProvider, SmartRecruitersJobProvider>();
 builder.Services.AddSingleton<IJobSourceProvider, RemotiveJobProvider>();
+builder.Services.AddSingleton<IJobSourceProvider, AdzunaJobProvider>();
+builder.Services.AddSingleton<IJobSourceProvider, JoobleJobProvider>();
 builder.Services.AddScoped<JobDiscoveryService>();
 builder.Services.AddScoped<JobMatchingService>();
 
