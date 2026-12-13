@@ -127,6 +127,25 @@ export default function DashboardView({
             </button>
           </div>
 
+          <div className="onboarding-checklist">
+            <h3>Candidate setup checklist</h3>
+            <div className="onboarding-step">
+              <span className={`onboarding-check ${resumes.length > 0 ? "complete" : ""}`}>{resumes.length > 0 ? "✓" : "1"}</span>
+              <div><strong>Upload your resume</strong><p className="hint">Build a verified candidate profile from your actual experience.</p></div>
+              {resumes.length === 0 && <button type="button" className="btn ghost small" onClick={() => onNavigate("resumes")}>Upload</button>}
+            </div>
+            <div className="onboarding-step">
+              <span className={`onboarding-check ${(profile?.skills?.length || 0) > 0 && Boolean(profile?.headline) ? "complete" : ""}`}>{(profile?.skills?.length || 0) > 0 && Boolean(profile?.headline) ? "✓" : "2"}</span>
+              <div><strong>Review skills and target roles</strong><p className="hint">Keep skills, years of experience, preferred locations and job titles accurate.</p></div>
+              {(!(profile?.skills?.length) || !profile?.headline) && <button type="button" className="btn ghost small" onClick={() => onNavigate("profile")}>Complete profile</button>}
+            </div>
+            <div className="onboarding-step">
+              <span className={`onboarding-check ${matches.length > 0 ? "complete" : ""}`}>{matches.length > 0 ? "✓" : "3"}</span>
+              <div><strong>Discover and review matching jobs</strong><p className="hint">Sync India-wide sources and check each employer's original vacancy page.</p></div>
+              {matches.length === 0 && <button type="button" className="btn ghost small" onClick={() => onNavigate("discover")}>Discover jobs</button>}
+            </div>
+          </div>
+
           <div className="progress-wrap">
             <div className="progress-meta">
               <span>Verified Profile Progress</span>
