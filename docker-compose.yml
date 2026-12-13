@@ -23,6 +23,8 @@ services:
       ConnectionStrings__ApplyMate: Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=${POSTGRES_PASSWORD:-local-dev-password}
       Storage__ResumePath: /app/data/resumes
       Security__ApiKey: ${APPLYMATE_API_KEY:-}
+      APPLYMATE_EXTENSION_ID: ${APPLYMATE_EXTENSION_ID:-}
+      APPLYMATE_WEB_ORIGIN: ${APPLYMATE_WEB_ORIGIN:-}
       Gemini__ApiKey: ${GEMINI_API_KEY:-}
       Gemini__Model: ${GEMINI_MODEL:-gemini-4-hydrogen}
       Gemini__BaseUrl: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1}
@@ -35,7 +37,7 @@ services:
     volumes:
       - applymate_files:/app/data
     ports:
-      - "127.0.0.1:5080:8080"
+      - "127.0.0.1:${APPLYMATE_API_PORT:-5080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,7 +58,7 @@ services:
       retries: 20
       start_period: 10s
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${APPLYMATE_WEB_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy
