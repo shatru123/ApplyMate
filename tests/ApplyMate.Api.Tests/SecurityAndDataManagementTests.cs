@@ -75,13 +75,20 @@ public sealed class SecurityAndDataManagementTests
         }))
         using (var keyedClient = keyedFactory.CreateClient())
         {
+            using var allowedPreflight = new HttpRequestMessage(HttpMethod.Options, "/api/v1/candidate/profile");
+            allowedPreflight.Headers.Add("Origin", $"chrome-extension://{extensionId}");
+            allowedPreflight.Headers.Add("Access-Control-Request-Method", "GET");
+            allowedPreflight.Headers.Add("Access-Control-Request-Headers", "x-applymate-key");
+            var preflightResponse = await keyedClient.SendAsync(allowedPreflight);
+            Assert.Equal(HttpStatusCode.NoContent, preflightResponse.StatusCode);
+            Assert.Equal($"chrome-extension://{extensionId}",
+                preflightResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
+
             using var allowedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
             allowedRequest.Headers.Add("Origin", $"chrome-extension://{extensionId}");
             allowedRequest.Headers.Add("X-ApplyMate-Key", "extension-workspace-secret");
             var allowedResponse = await keyedClient.SendAsync(allowedRequest);
             Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
-            Assert.Equal($"chrome-extension://{extensionId}",
-                allowedResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
 
             // The dashboard keeps working when the extension secret is enabled.
             using var webRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
