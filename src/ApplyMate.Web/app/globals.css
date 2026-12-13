@@ -1342,3 +1342,35 @@ button {
   cursor: pointer;
 }
 .auth-footnote { margin: 0; }
+
+.onboarding-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  border: 1px solid var(--border, #e3e7ef);
+  border-radius: 12px;
+}
+.onboarding-checklist h3 { margin: 0 0 2px; }
+.onboarding-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.onboarding-step > div { min-width: 0; flex: 1; }
+.onboarding-step p { margin: 3px 0 0; }
+.onboarding-check {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-muted, #eef1f7);
+  font-weight: 700;
+}
+.onboarding-check.complete {
+  color: #166534;
+  background: #dcfce7;
+}
