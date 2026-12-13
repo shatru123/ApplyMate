@@ -30,6 +30,29 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = 12 * 1024 * 1024;
 });
 
+builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "ApplyMate.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
+        options.SlidingExpiration = true;
+        options.ExpireTimeSpan = TimeSpan.FromDays(14);
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddScoped<WorkspaceContext>();
+builder.Services.AddScoped<AccountService>();
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -134,6 +157,7 @@ builder.Services.AddCors(options => options.AddPolicy("local-web",
     })
         .AllowAnyHeader()
         .AllowAnyMethod()
+        .AllowCredentials()
         .WithExposedHeaders("X-Correlation-Id", "X-Api-Version", "X-Total-Count", "Content-Disposition")));
 
 var app = builder.Build();
@@ -142,10 +166,13 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler();
 app.UseCors("local-web");
+app.UseAuthentication();
+app.UseMiddleware<WorkspaceResolutionMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<WorkspaceAuthMiddleware>();
 
 app.MapOpenApi();
+app.MapAuthEndpoints();
 app.MapHealthAndSystemEndpoints();
 app.MapProfileEndpoints();
 app.MapResumeEndpoints();
