@@ -41,7 +41,9 @@ export const JOB_PROVIDERS = [
   { value: "lever", label: "Lever", requiresSlug: true, placeholder: "e.g. netflix" },
   { value: "ashby", label: "Ashby", requiresSlug: true, placeholder: "e.g. linear" },
   { value: "smartrecruiters", label: "SmartRecruiters", requiresSlug: true, placeholder: "e.g. visa" },
-  { value: "remotive", label: "Remotive (Global Remote)", requiresSlug: false, placeholder: "Optional slug (defaults to global)" }
+  { value: "remotive", label: "Remotive (Global Remote)", requiresSlug: false, placeholder: "Optional slug (defaults to global)" },
+  { value: "adzuna", label: "Adzuna (India-wide)", requiresSlug: false, placeholder: "Not required — India-wide feed" },
+  { value: "jooble", label: "Jooble (India-wide)", requiresSlug: false, placeholder: "Not required — India-wide feed" }
 ];
 
 export const INTERVIEW_CATEGORIES = [
