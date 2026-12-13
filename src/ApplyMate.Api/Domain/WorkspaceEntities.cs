@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ApplyMate.Api;
 
 public interface IWorkspaceOwned
@@ -15,6 +17,7 @@ public sealed class Workspace
 public sealed class UserAccount
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    [JsonIgnore]
     public Guid WorkspaceId { get; set; }
     public string Email { get; set; } = "";
     public string NormalizedEmail { get; set; } = "";
