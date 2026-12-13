@@ -297,6 +297,7 @@ export default function RecommendedView({
                         <h3>{job.title}</h3>
                         <span className="badge badge-brand">{job.source}</span>
                         <span className="badge badge-muted">{job.sourceType || "Unclassified source"}</span>
+                        <span className={`badge ${job.sourceVerificationStatus === "ATS_PROVIDER_DOMAIN_MATCH" ? "badge-success" : "badge-warning"}`}>{job.sourceVerificationStatus || "UNCLASSIFIED_SOURCE"}</span>
                         {job.isSaved && (
                           <span className="badge badge-success">Saved</span>
                         )}
