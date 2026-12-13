@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,7 +44,9 @@ public sealed partial class JobDiscoveryService
                 new LeverJobProvider(),
                 new AshbyJobProvider(),
                 new SmartRecruitersJobProvider(),
-                new RemotiveJobProvider()
+                new RemotiveJobProvider(),
+                new AdzunaJobProvider(new ConfigurationBuilder().Build()),
+                new JoobleJobProvider(new ConfigurationBuilder().Build())
             ];
         }
 
@@ -72,7 +75,7 @@ public sealed partial class JobDiscoveryService
         if (!_providers.TryGetValue(providerKey, out var provider))
         {
             throw new ArgumentException(
-                "Unsupported job provider. Supported providers: greenhouse, lever, ashby, smartrecruiters, remotive.");
+                "Unsupported job provider. Supported providers: greenhouse, lever, ashby, smartrecruiters, remotive, adzuna, jooble.");
         }
 
         string slug;
@@ -104,8 +107,15 @@ public sealed partial class JobDiscoveryService
             throw new DuplicateJobSourceException($"A job source for '{providerKey}/{slug}' already exists.");
         }
 
+        var defaultDisplayName = providerKey switch
+        {
+            "remotive" => "Remotive Remote Jobs",
+            "adzuna" => "Adzuna India Jobs",
+            "jooble" => "Jooble India Jobs",
+            _ => provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : $"{providerKey} Jobs"
+        };
         var displayName = ValidationHelpers.SanitizeOptionalBounded(request.DisplayName, 200)
-            ?? (provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : "Remotive Remote Jobs");
+            ?? defaultDisplayName;
 
         var source = new JobSource
         {
@@ -155,8 +165,40 @@ public sealed partial class JobDiscoveryService
         return true;
     }
 
+    private async Task<JobDiscoveryRequest> ApplyCandidateSearchDefaultsAsync(JobDiscoveryRequest request, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(request.Keywords))
+            return request;
+
+        // Aggregator searches become useful immediately after a candidate adds their skills
+        // and target roles. Keep the query grounded in candidate-entered profile facts.
+        var profile = await _db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
+        if (profile is null)
+            return request;
+
+        var terms = (profile.PreferredJobTitles ?? [])
+            .Concat(string.IsNullOrWhiteSpace(profile.Headline) ? [] : [profile.Headline])
+            .Concat(profile.Skills ?? [])
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        if (terms.Count == 0)
+            return request;
+
+        // Comma-separated clauses are OR-matched by MatchesKeywords; each phrase remains intact.
+        var generated = string.Join(", ", terms);
+        if (generated.Length > 250)
+            generated = generated[..250];
+
+        return request with { Keywords = generated };
+    }
+
     public async Task<List<JobPosting>> DiscoverAsync(JobDiscoveryRequest request, CancellationToken ct = default)
     {
+        request = await ApplyCandidateSearchDefaultsAsync(request, ct);
         var savedSources = await _db.JobSources.AsNoTracking().ToListAsync(ct);
         var execution = await ExecuteDiscoveryFetchAsync(request, savedSources, ct);
         return execution.DedupedJobs;
@@ -164,6 +206,7 @@ public sealed partial class JobDiscoveryService
 
     public async Task<JobDiscoveryRunSummary> RunDiscoveryAndPersistAsync(JobDiscoveryRequest request, CancellationToken ct = default)
     {
+        request = await ApplyCandidateSearchDefaultsAsync(request, ct);
         var startedAt = DateTime.UtcNow;
         var savedSources = await _db.JobSources.ToListAsync(ct);
 
@@ -645,6 +688,13 @@ public sealed partial class JobDiscoveryService
                 s.Provider.Equals(providerKey, StringComparison.OrdinalIgnoreCase) &&
                 s.BoardSlug.Equals(slug, StringComparison.OrdinalIgnoreCase));
 
+            var defaultKeywords = !string.IsNullOrWhiteSpace(keywordsOverride)
+                ? keywordsOverride
+                : matchingSaved?.DefaultKeywords;
+            var searchLocation = providerKey is "adzuna" or "jooble"
+                ? (string.IsNullOrWhiteSpace(request.Location) ? "India" : request.Location.Trim())
+                : null;
+
             var source = matchingSaved is not null
                 ? new JobSource
                 {
@@ -653,15 +703,17 @@ public sealed partial class JobDiscoveryService
                     BoardSlug = matchingSaved.BoardSlug,
                     DisplayName = matchingSaved.DisplayName,
                     Enabled = matchingSaved.Enabled,
-                    DefaultKeywords = !string.IsNullOrWhiteSpace(keywordsOverride) ? keywordsOverride : matchingSaved.DefaultKeywords
+                    DefaultKeywords = defaultKeywords,
+                    SearchLocation = searchLocation
                 }
                 : new JobSource
                 {
                     Provider = providerKey,
                     BoardSlug = slug,
-                    DisplayName = provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : "Remotive Remote Jobs",
+                    DisplayName = provider.RequiresSlug ? JobProviderHelpers.FormatSlugAsCompany(slug) : $"{providerKey} India Jobs",
                     Enabled = true,
-                    DefaultKeywords = keywordsOverride
+                    DefaultKeywords = defaultKeywords,
+                    SearchLocation = searchLocation
                 };
 
             result.Add(new SourceInvocation(provider, source, matchingSaved));
@@ -694,6 +746,12 @@ public sealed partial class JobDiscoveryService
         if (request.IncludeRemotive)
             AddBoard("remotive", "global", ValidationHelpers.SanitizeOptionalBounded(request.Keywords, 300));
 
+        if (request.IncludeAdzuna)
+            AddBoard("adzuna", "india", ValidationHelpers.SanitizeOptionalBounded(request.Keywords, 300));
+
+        if (request.IncludeJooble)
+            AddBoard("jooble", "india", ValidationHelpers.SanitizeOptionalBounded(request.Keywords, 300));
+
         var hasExplicitBoards = result.Count > 0;
         if (request.UseSavedSources || !hasExplicitBoards)
         {
@@ -704,7 +762,19 @@ public sealed partial class JobDiscoveryService
                 var key = $"{saved.Provider.ToLowerInvariant()}:{saved.BoardSlug}";
                 if (!seen.Add(key))
                     continue;
-                result.Add(new SourceInvocation(provider, saved, saved));
+                var scopedSource = new JobSource
+                {
+                    Id = saved.Id,
+                    Provider = saved.Provider,
+                    BoardSlug = saved.BoardSlug,
+                    DisplayName = saved.DisplayName,
+                    Enabled = saved.Enabled,
+                    DefaultKeywords = !string.IsNullOrWhiteSpace(request.Keywords) ? request.Keywords : saved.DefaultKeywords,
+                    SearchLocation = saved.Provider is "adzuna" or "jooble"
+                        ? (string.IsNullOrWhiteSpace(request.Location) ? "India" : request.Location.Trim())
+                        : null
+                };
+                result.Add(new SourceInvocation(provider, scopedSource, saved));
             }
         }
 

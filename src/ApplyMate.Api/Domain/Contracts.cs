@@ -108,7 +108,9 @@ public sealed record JobDiscoveryRequest(
     bool UseSavedSources = false,
     string? Keywords = null,
     string? Location = null,
-    bool? RemoteOnly = null);
+    bool? RemoteOnly = null,
+    bool IncludeAdzuna = false,
+    bool IncludeJooble = false);
 
 public sealed record CreateJobSourceRequest(
     string Provider,

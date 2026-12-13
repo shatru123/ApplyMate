@@ -40,7 +40,7 @@ public sealed class JobDiscoveryAndMatchingTests
     }
 
     [Fact]
-    public async Task Discovery_supports_all_five_providers_deduplicates_handles_errors_and_persists_runs()
+    public async Task Discovery_supports_seven_providers_deduplicates_handles_errors_and_persists_runs()
     {
         var jobsHandler = new DelegatingStubHttpMessageHandler((req, _) =>
         {
@@ -305,6 +305,117 @@ public sealed class JobDiscoveryAndMatchingTests
 
         var restoredMatches = await client.GetFromJsonAsync<List<JobMatchResult>>("/api/v1/jobs/matches");
         Assert.Equal(2, restoredMatches!.Count);
+    }
+
+    [Fact]
+    public async Task India_aggregators_use_candidate_profile_keywords_and_server_side_credentials()
+    {
+        var jobsHandler = new DelegatingStubHttpMessageHandler((request, _) =>
+        {
+            var url = request.RequestUri?.ToString() ?? "";
+            if (url.Contains("api.adzuna.com/v1/api/jobs/in/search/1", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(JsonResponse(new
+                {
+                    results = new[]
+                    {
+                        new
+                        {
+                            id = "adz-101",
+                            title = "Senior .NET Engineer",
+                            redirect_url = "https://www.adzuna.in/details/adz-101",
+                            description = "C#, .NET, ASP.NET Core and PostgreSQL. 6 years experience.",
+                            company = new { display_name = "Example India Tech" },
+                            location = new { display_name = "Bengaluru, India" },
+                            salary_min = 1_800_000,
+                            salary_max = 2_400_000,
+                            contract_type = "permanent",
+                            contract_time = "full_time",
+                            category = new { label = "IT Jobs" }
+                        }
+                    }
+                }));
+            }
+
+            if (url.Contains("in.jooble.org/api/", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                return Task.FromResult(JsonResponse(new
+                {
+                    jobs = new[]
+                    {
+                        new
+                        {
+                            id = "jooble-202",
+                            title = "Backend .NET Developer",
+                            company = "Jooble Example Employer",
+                            location = "Pune, India",
+                            link = "https://employer.example/jobs/jooble-202",
+                            snippet = "Build ASP.NET Core services using C#, PostgreSQL and Docker.",
+                            salary = "₹18,00,000 - ₹24,00,000",
+                            type = "Full-time",
+                            source = "employer.example"
+                        }
+                    }
+                }));
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        var config = new Dictionary<string, string?>
+        {
+            ["ADZUNA_APP_ID"] = "test-app-id",
+            ["ADZUNA_APP_KEY"] = "test-app-key",
+            ["JOOBLE_API_KEY"] = "test-jooble-key"
+        };
+        using var factory = new ApplyMateApiFactory(configOverrides: config, jobsHandler: jobsHandler);
+        using var client = factory.CreateClient();
+
+        var profileResponse = await client.PutAsJsonAsync("/api/v1/candidate/profile", new CandidateProfileRequest(
+            FullName: "India Candidate",
+            Email: "candidate@example.com",
+            Phone: "",
+            Headline: "Senior .NET Backend Engineer",
+            Summary: "Experienced backend engineer",
+            YearsExperience: 7,
+            Skills: ["C#", ".NET", "ASP.NET Core", "PostgreSQL"],
+            Locations: ["India", "Pune"],
+            RemotePreferred: true,
+            NoticePeriod: "30 days",
+            ExpectedSalary: "₹24 LPA",
+            EmploymentHistoryJson: "[]",
+            EducationJson: "[]",
+            PreferredJobTitles: ["Senior .NET Engineer"]));
+        Assert.Equal(HttpStatusCode.OK, profileResponse.StatusCode);
+
+        var response = await client.PostAsJsonAsync("/api/v1/jobs/discover", new JobDiscoveryRequest(
+            GreenhouseBoards: [],
+            LeverBoards: [],
+            IncludeAdzuna: true,
+            IncludeJooble: true));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(2, result.RootElement.GetProperty("added").GetInt32());
+        Assert.Equal("Completed", result.RootElement.GetProperty("status").GetString());
+
+        var adzunaRequest = jobsHandler.Requests.Single(r => r.RequestUri?.Host == "api.adzuna.com");
+        var adzunaQuery = Uri.UnescapeDataString(adzunaRequest.RequestUri!.Query);
+        Assert.Contains("what=Senior .NET Engineer", adzunaQuery, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("where=India", adzunaQuery, StringComparison.OrdinalIgnoreCase);
+
+        var joobleIndex = jobsHandler.Requests.FindIndex(r => r.RequestUri?.Host == "in.jooble.org");
+        Assert.True(joobleIndex >= 0);
+        using var jooblePayload = JsonDocument.Parse(jobsHandler.RequestBodies[joobleIndex]!);
+        Assert.Contains("Senior .NET Engineer", jooblePayload.RootElement.GetProperty("keywords").GetString());
+        Assert.Equal("India", jooblePayload.RootElement.GetProperty("location").GetString());
+
+        var savedJobs = await client.GetFromJsonAsync<List<JobPosting>>("/api/v1/jobs?pageSize=20");
+        Assert.NotNull(savedJobs);
+        Assert.Equal(2, savedJobs.Count);
+        Assert.All(savedJobs, job => Assert.Equal("Job aggregator", job.SourceType));
+        Assert.All(savedJobs, job => Assert.Contains("verify", job.SourceTrustNote, StringComparison.OrdinalIgnoreCase));
     }
 
     private static HttpResponseMessage JsonResponse(object payload) =>

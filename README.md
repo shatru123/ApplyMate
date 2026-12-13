@@ -90,6 +90,8 @@ ApplyMate/
 | `GEMINI_API_KEY` | _(empty)_ | Server-side Gemini Developer API key (never exposed to browser/client code) |
 | `GEMINI_MODEL` | `gemini-4-hydrogen` | Configured Gemini model identifier (must support Interactions API) |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1` | Gemini API base URL (`POST {BaseUrl}/interactions`) |
+| `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | _(empty)_ | Optional server-side credentials for Adzuna India job search |
+| `JOOBLE_API_KEY` | _(empty)_ | Optional India-specific Jooble REST API key |
 | `APPLYMATE_API_KEY` | _(empty)_ | Workspace key; required for Chrome extension access. Extension-origin requests require `X-ApplyMate-Key` or `Bearer` token; configured local dashboard origins remain usable |
 | `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
 | `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
@@ -136,14 +138,16 @@ dotnet ef database update --project src/ApplyMate.Api/ApplyMate.Api.csproj
 
 ## Job Source Configuration
 
-Navigate to **Discover Jobs** in the dashboard (or `POST /api/v1/jobs/sources`) to configure public boards:
+Navigate to **Discover Jobs** in the dashboard (or `POST /api/v1/jobs/sources`) to configure public boards and India-wide aggregator feeds:
 - **Greenhouse**: `boards.greenhouse.io/<slug>` -> provider `greenhouse`, slug `<slug>`
 - **Lever**: `jobs.lever.co/<slug>` -> provider `lever`, slug `<slug>`
 - **Ashby**: `jobs.ashbyhq.com/<slug>` -> provider `ashby`, slug `<slug>`
 - **SmartRecruiters**: `jobs.smartrecruiters.com/<slug>` -> provider `smartrecruiters`, slug `<slug>`
 - **Remotive**: Global remote tech feed -> provider `remotive`, optional keyword filter
+- **Adzuna India**: Broad India job-ad index -> provider `adzuna`; configure `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` on the API service (register at [Adzuna Developer](https://developer.adzuna.com/)).
+- **Jooble India**: India job-search index -> provider `jooble`; configure `JOOBLE_API_KEY` on the API service (request an India key at [Jooble India API](https://in.jooble.org/api/about)).
 
-ApplyMate only accesses legitimate public ATS APIs/feeds. It never scrapes login-gated portals such as LinkedIn, Naukri, or Indeed.
+ApplyMate uses provider APIs/feeds and does not scrape login-gated portals such as LinkedIn, Naukri, or Indeed. Direct ATS-board results are distinguished from aggregator results; neither classification proves that an employer, recruiter, or vacancy is genuine. Aggregator listings must be checked at the original employer vacancy page before candidates share personal information or apply. Coverage depends on provider availability, API credentials, provider terms, and the sources each provider indexes; it is not exhaustive coverage of every Indian vacancy.
 
 ---
 
