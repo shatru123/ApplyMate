@@ -176,12 +176,12 @@ See [extension/README.md](extension/README.md) for detailed instructions.
   ```bash
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
   APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
-  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \\
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e down -v --remove-orphans
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
   APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
-  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \\
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e up -d --build
   cd tests/e2e
