@@ -83,6 +83,12 @@ public sealed class SecurityAndDataManagementTests
             Assert.Equal($"chrome-extension://{extensionId}",
                 allowedResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
 
+            // The dashboard keeps working when the extension secret is enabled.
+            using var webRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
+            webRequest.Headers.Add("Origin", "http://localhost:3000");
+            var webResponse = await keyedClient.SendAsync(webRequest);
+            Assert.Equal(HttpStatusCode.OK, webResponse.StatusCode);
+
             using var deniedRequest = new HttpRequestMessage(HttpMethod.Options, "/api/v1/candidate/profile");
             deniedRequest.Headers.Add("Origin", $"chrome-extension://{new string('b', 32)}");
             deniedRequest.Headers.Add("Access-Control-Request-Method", "GET");
