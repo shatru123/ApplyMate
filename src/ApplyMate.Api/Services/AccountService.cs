@@ -1,0 +1,143 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+
+namespace ApplyMate.Api;
+
+public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceContext)
+{
+    private const int Iterations = 210_000;
+    private static readonly Regex EmailPattern = new(
+        @"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    public async Task<(UserAccount Account, CandidateProfile Profile)> RegisterAsync(
+        RegisterAccountRequest request,
+        CancellationToken ct)
+    {
+        if (request is null) throw new ArgumentException("Registration details are required.");
+        var email = (request.Email ?? "").Trim();
+        var normalizedEmail = email.ToUpperInvariant();
+        if (email.Length > 254 || !EmailPattern.IsMatch(email))
+            throw new ArgumentException("Enter a valid email address.");
+        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length > 200)
+            throw new ArgumentException("Full name is required and must be 200 characters or fewer.");
+        if (request.Password is null || request.Password.Length < 12 || request.Password.Length > 256)
+            throw new ArgumentException("Password must contain between 12 and 256 characters.");
+
+        if (await db.UserAccounts.AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct))
+            throw new DuplicateAccountException("An account with this email address already exists.");
+
+        var workspace = new Workspace
+        {
+            Id = Guid.NewGuid(),
+            Name = $"{request.FullName.Trim()}'s Workspace",
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        var account = new UserAccount
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = workspace.Id,
+            Email = email,
+            NormalizedEmail = normalizedEmail,
+            PasswordHash = HashPassword(request.Password),
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        workspaceContext.UseWorkspace(workspace.Id);
+        var profile = new CandidateProfile
+        {
+            Id = 1,
+            WorkspaceId = workspace.Id,
+            FullName = ValidationHelpers.SanitizeBounded(request.FullName, 200),
+            Email = email,
+            UpdatedAtUtc = DateTime.UtcNow
+        };
+        db.Workspaces.Add(workspace);
+        db.UserAccounts.Add(account);
+        db.CandidateProfiles.Add(profile);
+        db.WorkspaceSettings.Add(new WorkspaceSettings
+        {
+            Id = 1,
+            WorkspaceId = workspace.Id,
+            AllowedStageTransitionsJson = System.Text.Json.JsonSerializer.Serialize(ApplicationStages.DefaultTransitions),
+            UpdatedAtUtc = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync(ct);
+        return (account, profile);
+    }
+
+    public async Task<UserAccount?> AuthenticateAsync(LoginAccountRequest request, CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+            return null;
+
+        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.NormalizedEmail == normalizedEmail, ct);
+        if (account is null || !VerifyPassword(request.Password, account.PasswordHash))
+            return null;
+
+        account.LastLoginAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return account;
+    }
+
+    public async Task<CurrentAccountResponse?> GetCurrentAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct);
+        if (account is null) return null;
+        workspaceContext.UseWorkspace(account.WorkspaceId);
+        var profile = await db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
+        return new CurrentAccountResponse(
+            account.Id,
+            account.WorkspaceId,
+            account.Email,
+            profile?.FullName ?? "",
+            account.CreatedAtUtc);
+    }
+
+    public async Task<string> GenerateExtensionApiKeyAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        var rawKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        account.ExtensionApiKeyHash = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(rawKey))).ToLowerInvariant();
+        await db.SaveChangesAsync(ct);
+        return rawKey;
+    }
+
+    public static string HashPassword(string password)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(
+            Encoding.UTF8.GetBytes(password), salt, Iterations, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2-sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    public static bool VerifyPassword(string password, string encoded)
+    {
+        var parts = (encoded ?? "").Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2-sha256" ||
+            !int.TryParse(parts[1], out var iterations) ||
+            iterations < 100_000 || iterations > 1_000_000)
+            return false;
+
+        try
+        {
+            var salt = Convert.FromBase64String(parts[2]);
+            var expected = Convert.FromBase64String(parts[3]);
+            if (salt.Length != 16 || expected.Length != 32) return false;
+            var actual = Rfc2898DeriveBytes.Pbkdf2(
+                Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+}
+
+public sealed class DuplicateAccountException(string message) : Exception(message);

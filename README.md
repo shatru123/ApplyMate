@@ -1,6 +1,6 @@
 # ApplyMate AI
 
-A local-first, single-user AI job-search and assisted-application workspace built with ASP.NET Core 10, PostgreSQL 17, Next.js 16, Google Gemini Interactions API, and a Chrome Manifest V3 autofill helper.
+A candidate job-search and assisted-application workspace built with ASP.NET Core 10, PostgreSQL 17, Next.js 16, Google Gemini Interactions API, and a Chrome Manifest V3 autofill helper. It preserves a local-first compatibility mode and supports isolated candidate workspaces when authentication is enabled.
 
 Human review and explicit approval are mandatory across every workflow: ApplyMate AI never fabricates candidate facts, never marks an application submitted automatically, and never submits forms or bypasses login/CAPTCHA protections.
 
@@ -8,14 +8,15 @@ Human review and explicit approval are mandatory across every workflow: ApplyMat
 
 ## Key Capabilities
 
+- **Candidate Accounts & Isolated Workspaces**: Email/password registration, HTTP-only session cookies, CSRF-protected writes, per-workspace EF Core query filters, isolated candidate data, and one-time generated extension keys stored as hashes.
 - **Candidate Profile & Verification Queue**: Structured editing for contact links, summary, experience, skills, employment history, education, projects, achievements, certifications, work authorization, preferences, and voluntary compensation — with completeness scoring and a pending AI suggestions approval queue.
 - **Resume Version Management & Tailored Exports**: PDF and DOCX upload (magic-byte verified, path-safe local storage outside web roots), layout-aware text extraction, Gemini or deterministic parsing, version tracking, vacancy-grounded tailored resume generation, markdown editing, and ATS-friendly **PDF** and **DOCX** export.
 - **Google Gemini Interactions API Integration**: Server-side HTTP client targeting `/v1/interactions` (`gemini-4-hydrogen` default, configurable via `GEMINI_MODEL`), JSON-schema structured outputs, controlled retries, categorized error diagnostics, and PII-free token usage telemetry.
-- **Multi-Source Job Discovery & Deduplication**: Configurable board sources and adapters for **Greenhouse**, **Lever**, **Ashby**, **SmartRecruiters**, and **Remotive** with throttling, retries, `ExternalId`/`CanonicalKey`/`CanonicalUrl` deduplication, stale-job detection, and discovery run logs.
+- **India-Focused Multi-Source Job Discovery**: Adapters for **Greenhouse**, **Lever**, **Ashby**, **SmartRecruiters**, **Remotive**, **Adzuna India**, and **Jooble India**, candidate-profile-derived search terms, deduplication, stale-job detection, and configurable recurring sync for each candidate workspace.
 - **Transparent Multi-Factor Job Matching**: Configurable weighted scoring across required skills, preferred skills, experience/seniority, job title relevance, location, work mode (Remote/Hybrid/Onsite), employment type, notice period, and compensation notes — with clear explanations (never presented as hiring probabilities) plus Save/Dismiss/Restore workflows.
 - **Application Pipeline & AI Assistant**: 12-stage configurable workflow (`Discovered` → `Withdrawn`), activity timeline events, follow-up task checklists, editable cover letters, screening question drafting with gap disclosures, recruiter outreach/follow-up/referral email drafts, and CSV/JSON exports.
 - **Interview Preparation & Analytics**: Job- and resume-grounded Technical, Behavioral, System Design, Coding, Resume Deep-Dive, and Vacancy-Specific questions with STAR outlines, practice answer storage, AI answer evaluation, conversion analytics, and due reminders.
-- **Data Portability & Security**: Localhost-bound Docker Compose services, an API key for browser-extension access, exact extension-origin allowlisting, rate limiting, security headers, portable JSON backup export/import with verified resume attachments, retention cleanup, and phrase-confirmed workspace reset.
+- **Data Portability & Security**: Workspace-scoped browser-extension keys, exact extension-origin allowlisting, rate limiting, security headers, portable JSON backup export/import with verified resume attachments, retention cleanup, and phrase-confirmed workspace reset.
 - **Chrome MV3 Extension**: Safe localhost-only profile/cover-letter loading, preview-before-fill, empty-field-only default, pre-filled & file-input protection, CAPTCHA/login blocker detection, and zero auto-submit behavior.
 
 ---
@@ -92,7 +93,10 @@ ApplyMate/
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1` | Gemini API base URL (`POST {BaseUrl}/interactions`) |
 | `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | _(empty)_ | Optional server-side credentials for Adzuna India job search |
 | `JOOBLE_API_KEY` | _(empty)_ | Optional India-specific Jooble REST API key |
-| `APPLYMATE_API_KEY` | _(empty)_ | Workspace key; required for Chrome extension access. Extension-origin requests require `X-ApplyMate-Key` or `Bearer` token; configured local dashboard origins remain usable |
+| `APPLYMATE_REQUIRE_AUTHENTICATION` | `false` in Compose | Enable account authentication and workspace isolation. **Set `true` for all internet-facing deployments.** |
+| `JOB_DISCOVERY_ENABLED` | `true` | Enable periodic discovery for every configured candidate workspace |
+| `JOB_DISCOVERY_INTERVAL_MINUTES` | `360` | Scheduled sync interval; accepted range is 15 minutes to 24 hours |
+| `APPLYMATE_API_KEY` | _(empty)_ | Legacy local extension key. Authenticated multi-candidate workspaces should generate their own key from **Settings → Workspace Security**. |
 | `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
 | `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
 | `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5080` / `3000` | Host ports; use `5081` / `3001` for the disposable E2E stack |
@@ -106,7 +110,7 @@ Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Pers
 - `20261212150803_InitialMvpSchema`
 - `20261212150954_FullPlatformSchema`
 
-On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines any legacy MVP `EnsureCreated` database without discarding existing rows, runs `MigrateAsync()`, and seeds default `CandidateProfile` (`Id=1`) and `WorkspaceSettings` (`Id=1`) records.
+On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines legacy MVP databases without discarding existing rows, applies EF migrations, provisions workspace ownership columns and account tables, and seeds a compatibility local workspace. Existing single-user rows are assigned to that local workspace.
 
 To add or apply migrations locally against the Compose PostgreSQL container (`localhost:5433`):
 ```bash
@@ -147,7 +151,7 @@ Navigate to **Discover Jobs** in the dashboard (or `POST /api/v1/jobs/sources`) 
 - **Adzuna India**: Broad India job-ad index -> provider `adzuna`; configure `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` on the API service (register at [Adzuna Developer](https://developer.adzuna.com/)).
 - **Jooble India**: India job-search index -> provider `jooble`; configure `JOOBLE_API_KEY` on the API service (request an India key at [Jooble India API](https://in.jooble.org/api/about)).
 
-ApplyMate uses provider APIs/feeds and does not scrape login-gated portals such as LinkedIn, Naukri, or Indeed. Direct ATS-board results are distinguished from aggregator results; neither classification proves that an employer, recruiter, or vacancy is genuine. Aggregator listings must be checked at the original employer vacancy page before candidates share personal information or apply. Coverage depends on provider availability, API credentials, provider terms, and the sources each provider indexes; it is not exhaustive coverage of every Indian vacancy.
+ApplyMate uses provider APIs/feeds and does not scrape login-gated portals such as LinkedIn, Naukri, or Indeed. Job cards expose a source-verification state: an ATS-provider-domain match confirms the destination host belongs to the configured ATS, not the employer's legal identity. Aggregator listings are explicitly marked as requiring independent employer review. Candidates should open the original employer career page and verify the vacancy before sharing personal information or applying. Coverage depends on provider availability, API credentials, provider terms, and the sources each provider indexes; it is not exhaustive coverage of every Indian vacancy.
 
 ---
 
@@ -157,8 +161,9 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select the `extension/` folder.
-3. Open a job application page, open the ApplyMate AI extension popup, click **Preview Fields**, review matched/manual items, and click **Fill Empty Fields**.
-4. Manually upload your resume file, review all values, and submit the application yourself.
+3. For an authenticated multi-candidate deployment, sign in to ApplyMate, open **Settings → Workspace Security**, generate a workspace-scoped extension key, and enter it in the extension settings. The key grants access only to that candidate workspace.
+4. Open a job application page, open the ApplyMate AI extension popup, click **Preview Fields**, review matched/manual items, and click **Fill Empty Fields**.
+5. Manually upload your resume file, review all values, and submit the application yourself.
 
 ---
 
@@ -229,5 +234,7 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 
 - **Scanned/Image-Only PDFs**: OCR is not enabled; upload text-based PDFs or DOCX files.
 - **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs.
-- **Local Single-User Posture**: Docker ports bind to `127.0.0.1` only. Browser-extension requests require an API key and exact extension-origin allowlisting. Before any multi-user or public deployment, add full user authentication/RBAC, TLS termination, and production-grade origin controls.
+- **Authentication Deployment Mode**: Compose defaults to the legacy local workspace for backward compatibility. Set `APPLYMATE_REQUIRE_AUTHENTICATION=true` and configure `APPLYMATE_WEB_ORIGIN` for shared or internet-facing deployments. Put the API and dashboard behind HTTPS, use strong database credentials, and restrict CORS to the exact dashboard and extension origins.
+- **Account Verification Scope**: Candidate accounts use password hashing and isolated workspaces, but this release does not include email ownership verification, password reset, MFA, or employer KYC. Add those controls before positioning the service as a regulated identity-verification product.
+- **Scheduled Discovery**: Periodic discovery runs inside the API process. Use one API replica unless a distributed scheduler/lease is added; multiple replicas may run duplicate sync cycles.
 - **Human Verification Required**: AI outputs (parsed fields, suggestions, cover letters, screening drafts, interview feedback) may contain gaps or uncertainties and must be reviewed before use.

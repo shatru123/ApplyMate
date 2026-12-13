@@ -23,6 +23,9 @@ services:
       ConnectionStrings__ApplyMate: Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=${POSTGRES_PASSWORD:-local-dev-password}
       Storage__ResumePath: /app/data/resumes
       Security__ApiKey: ${APPLYMATE_API_KEY:-}
+      Security__RequireAuthentication: ${APPLYMATE_REQUIRE_AUTHENTICATION:-false}
+      JOB_DISCOVERY_ENABLED: ${JOB_DISCOVERY_ENABLED:-true}
+      JOB_DISCOVERY_INTERVAL_MINUTES: ${JOB_DISCOVERY_INTERVAL_MINUTES:-360}
       APPLYMATE_EXTENSION_ID: ${APPLYMATE_EXTENSION_ID:-}
       APPLYMATE_WEB_ORIGIN: ${APPLYMATE_WEB_ORIGIN:-}
       Gemini__ApiKey: ${GEMINI_API_KEY:-}

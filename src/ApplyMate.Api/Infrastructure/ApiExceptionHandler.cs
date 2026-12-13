@@ -40,8 +40,17 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
         }
         else
         {
-            logger.LogWarning("Handled client/domain error. Status={Status} Code={Code} Path={Path} CorrelationId={CorrelationId} Message={Message}",
-                statusCode, code, httpContext.Request.Path, correlationId, message);
+            if (httpContext.RequestServices.GetService<IHostEnvironment>()?.IsEnvironment("Testing") == true)
+            {
+                logger.LogWarning(exception,
+                    "Handled client/domain error. Status={Status} Code={Code} Path={Path} CorrelationId={CorrelationId} Message={Message}",
+                    statusCode, code, httpContext.Request.Path, correlationId, message);
+            }
+            else
+            {
+                logger.LogWarning("Handled client/domain error. Status={Status} Code={Code} Path={Path} CorrelationId={CorrelationId} Message={Message}",
+                    statusCode, code, httpContext.Request.Path, correlationId, message);
+            }
         }
 
         httpContext.Response.StatusCode = statusCode;

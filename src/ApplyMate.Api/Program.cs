@@ -30,6 +30,29 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = 12 * 1024 * 1024;
 });
 
+builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "ApplyMate.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
+        options.SlidingExpiration = true;
+        options.ExpireTimeSpan = TimeSpan.FromDays(14);
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddScoped<WorkspaceContext>();
+builder.Services.AddScoped<AccountService>();
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -53,13 +76,15 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetNoLimiter("health");
 
         var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        var isAuthentication = httpContext.Request.Path.StartsWithSegments("/api/v1/auth/login") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/register");
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 600,
+                PermitLimit = isAuthentication ? 20 : 600,
                 Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 20,
+                QueueLimit = isAuthentication ? 0 : 20,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst
             });
     });
@@ -70,6 +95,7 @@ builder.Services.AddHttpClient("jobs", c => c.Timeout = TimeSpan.FromSeconds(20)
 
 builder.Services.AddSingleton<DatabaseReadinessState>();
 builder.Services.AddHostedService<DatabaseStartupService>();
+builder.Services.AddHostedService<AutomaticJobDiscoveryService>();
 
 builder.Services.AddScoped<AiAssistantService>();
 builder.Services.AddScoped<ProfileService>();
@@ -106,11 +132,14 @@ else
         ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password";
 
     builder.Services.AddDbContext<AppDbContext>(o =>
+    {
+        o.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
         o.UseNpgsql(connectionString, npgsql =>
             npgsql.EnableRetryOnFailure(
                 maxRetryCount: 5,
                 maxRetryDelay: TimeSpan.FromSeconds(5),
-                errorCodesToAdd: null)));
+                errorCodesToAdd: null));
+    });
 }
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
@@ -134,6 +163,7 @@ builder.Services.AddCors(options => options.AddPolicy("local-web",
     })
         .AllowAnyHeader()
         .AllowAnyMethod()
+        .AllowCredentials()
         .WithExposedHeaders("X-Correlation-Id", "X-Api-Version", "X-Total-Count", "Content-Disposition")));
 
 var app = builder.Build();
@@ -142,10 +172,13 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler();
 app.UseCors("local-web");
+app.UseAuthentication();
+app.UseMiddleware<WorkspaceResolutionMiddleware>();
 app.UseRateLimiter();
 app.UseMiddleware<WorkspaceAuthMiddleware>();
 
 app.MapOpenApi();
+app.MapAuthEndpoints();
 app.MapHealthAndSystemEndpoints();
 app.MapProfileEndpoints();
 app.MapResumeEndpoints();

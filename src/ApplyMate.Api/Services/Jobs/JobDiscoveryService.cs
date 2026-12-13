@@ -302,7 +302,7 @@ public sealed partial class JobDiscoveryService
         }
 
         // Mark stale postings from successfully synced boards that were not seen within AutoMarkStaleAfterDays
-        var settings = await _db.WorkspaceSettings.FindAsync([1], ct);
+        var settings = await _db.WorkspaceSettings.FirstOrDefaultAsync(x => x.Id == 1, ct);
         var staleAfterDays = settings is { AutoMarkStaleAfterDays: > 0 } ? settings.AutoMarkStaleAfterDays : 30;
         var staleCutoff = now.AddDays(-staleAfterDays);
 

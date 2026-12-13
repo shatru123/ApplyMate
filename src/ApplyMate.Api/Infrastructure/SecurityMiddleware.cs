@@ -27,7 +27,10 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
     public async Task InvokeAsync(HttpContext context)
     {
         if (HttpMethods.IsOptions(context.Request.Method) ||
-            !context.Request.Path.StartsWithSegments("/api"))
+            !context.Request.Path.StartsWithSegments("/api") ||
+            context.Request.Path.StartsWithSegments("/api/v1/auth") ||
+            context.User.Identity?.IsAuthenticated == true ||
+            context.Items["WorkspaceApiKeyAuthenticated"] is true)
         {
             await next(context);
             return;

@@ -117,6 +117,7 @@ public sealed class DatabaseStartupService(
                 await db.Database.MigrateAsync(cancellationToken);
             }
 
+            await WorkspaceSchemaInitializer.EnsureAsync(db, cancellationToken);
             await SeedDefaultsAsync(db, cancellationToken);
             readiness.MarkReady();
             logger.LogInformation("Database initialization and migrations completed successfully.");
@@ -191,9 +192,19 @@ public sealed class DatabaseStartupService(
 
     public static async Task SeedDefaultsAsync(AppDbContext db, CancellationToken cancellationToken)
     {
+        if (!await db.Workspaces.AnyAsync(x => x.Id == WorkspaceContext.LocalWorkspaceId, cancellationToken))
+        {
+            db.Workspaces.Add(new Workspace
+            {
+                Id = WorkspaceContext.LocalWorkspaceId,
+                Name = "Local Workspace",
+                CreatedAtUtc = DateTime.UtcNow
+            });
+        }
+
         if (!await db.CandidateProfiles.AnyAsync(x => x.Id == 1, cancellationToken))
         {
-            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, UpdatedAtUtc = DateTime.UtcNow });
+            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, WorkspaceId = WorkspaceContext.LocalWorkspaceId, UpdatedAtUtc = DateTime.UtcNow });
         }
 
         if (!await db.WorkspaceSettings.AnyAsync(x => x.Id == 1, cancellationToken))
@@ -201,6 +212,7 @@ public sealed class DatabaseStartupService(
             db.WorkspaceSettings.Add(new WorkspaceSettings
             {
                 Id = 1,
+                WorkspaceId = WorkspaceContext.LocalWorkspaceId,
                 AllowedStageTransitionsJson = System.Text.Json.JsonSerializer.Serialize(ApplicationStages.DefaultTransitions),
                 UpdatedAtUtc = DateTime.UtcNow
             });

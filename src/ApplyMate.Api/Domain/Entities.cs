@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 
 namespace ApplyMate.Api;
 
@@ -50,8 +51,10 @@ public static class ApplicationStages
     }
 }
 
-public sealed class CandidateProfile
+public sealed class CandidateProfile : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
     public int Id { get; set; } = 1;
     public string FullName { get; set; } = "";
     public string Email { get; set; } = "";
@@ -83,8 +86,10 @@ public sealed class CandidateProfile
     public string CertificationsJson { get; set; } = "[]";
 }
 
-public sealed class CandidateSuggestion
+public sealed class CandidateSuggestion : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? ResumeDocumentId { get; set; }
     public string FieldName { get; set; } = "";
@@ -96,8 +101,10 @@ public sealed class CandidateSuggestion
     public DateTime? ReviewedAtUtc { get; set; }
 }
 
-public sealed class ResumeDocument
+public sealed class ResumeDocument : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string FileName { get; set; } = "";
     public string StoragePath { get; set; } = "";
@@ -117,8 +124,10 @@ public sealed class ResumeDocument
     public string FileSha256 { get; set; } = "";
 }
 
-public sealed class TailoredResume
+public sealed class TailoredResume : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobPostingId { get; set; }
     public JobPosting? JobPosting { get; set; }
@@ -134,8 +143,10 @@ public sealed class TailoredResume
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class JobSource
+public sealed class JobSource : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Provider { get; set; } = "";
     public string BoardSlug { get; set; } = "";
@@ -152,8 +163,10 @@ public sealed class JobSource
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class DiscoveryRun
+public sealed class DiscoveryRun : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTime StartedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAtUtc { get; set; }
@@ -167,8 +180,10 @@ public sealed class DiscoveryRun
     public string ProviderReportsJson { get; set; } = "[]";
 }
 
-public sealed class JobPosting
+public sealed class JobPosting : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string ExternalId { get; set; } = "";
     public string Source { get; set; } = "";
@@ -213,16 +228,51 @@ public sealed class JobPosting
     };
 
     [NotMapped]
-    public string SourceTrustNote => Source.ToLowerInvariant() switch
+    public string SourceVerificationStatus
     {
-        "greenhouse" or "lever" or "ashby" or "smartrecruiters" => "Fetched from an ATS-hosted board. Confirm the employer and vacancy details before applying.",
-        "adzuna" or "jooble" or "remotive" => "Aggregated listing. Follow the original vacancy link and verify the employer before sharing personal information.",
-        _ => "Source type is not classified. Verify the employer and vacancy independently."
+        get
+        {
+            if (!Uri.TryCreate(Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                return "INSECURE_OR_INVALID_LINK";
+
+            var host = uri.Host;
+            var providerHostMatches = Source.ToLowerInvariant() switch
+            {
+                "greenhouse" => IsHostUnder(host, "greenhouse.io"),
+                "lever" => IsHostUnder(host, "lever.co"),
+                "ashby" => IsHostUnder(host, "ashbyhq.com"),
+                "smartrecruiters" => IsHostUnder(host, "smartrecruiters.com"),
+                _ => false
+            };
+
+            if (providerHostMatches) return "ATS_PROVIDER_DOMAIN_MATCH";
+            if (Source.ToLowerInvariant() is "greenhouse" or "lever" or "ashby" or "smartrecruiters")
+                return "ATS_REDIRECT_REQUIRES_REVIEW";
+            if (Source.ToLowerInvariant() is "adzuna" or "jooble" or "remotive")
+                return "AGGREGATOR_LISTING_REQUIRES_EMPLOYER_REVIEW";
+            return "UNCLASSIFIED_SOURCE";
+        }
+    }
+
+    [NotMapped]
+    public string SourceTrustNote => SourceVerificationStatus switch
+    {
+        "ATS_PROVIDER_DOMAIN_MATCH" => "The destination host matches the configured ATS provider. This validates the job-board destination, not the employer's legal identity; review the employer and role before applying.",
+        "ATS_REDIRECT_REQUIRES_REVIEW" => "The ATS returned an application link on another host. Check that the destination is linked from the employer's official careers page.",
+        "AGGREGATOR_LISTING_REQUIRES_EMPLOYER_REVIEW" => "Aggregator listing only. Employer identity, vacancy freshness and final application destination have not been independently verified.",
+        "INSECURE_OR_INVALID_LINK" => "The destination is missing, invalid or not HTTPS. Do not enter personal information until you locate a secure official vacancy page.",
+        _ => "The source is not classified. Verify the employer, role and destination independently before applying."
     };
+
+    private static bool IsHostUnder(string host, string registeredDomain) =>
+        host.Equals(registeredDomain, StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith("." + registeredDomain, StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed class JobApplication
+public sealed class JobApplication : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobPostingId { get; set; }
     public JobPosting? JobPosting { get; set; }
@@ -248,8 +298,10 @@ public sealed class JobApplication
     public string AttachmentsJson { get; set; } = "[]";
 }
 
-public sealed class ApplicationEvent
+public sealed class ApplicationEvent : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobApplicationId { get; set; }
     public string EventType { get; set; } = "";
@@ -259,8 +311,10 @@ public sealed class ApplicationEvent
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class FollowUpTask
+public sealed class FollowUpTask : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobApplicationId { get; set; }
     public string Title { get; set; } = "";
@@ -271,8 +325,10 @@ public sealed class FollowUpTask
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class InterviewPrepItem
+public sealed class InterviewPrepItem : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? JobPostingId { get; set; }
     public Guid? JobApplicationId { get; set; }
@@ -288,8 +344,10 @@ public sealed class InterviewPrepItem
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class WorkspaceSettings
+public sealed class WorkspaceSettings : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
     public int Id { get; set; } = 1;
     public string MatchingWeightsJson { get; set; } =
         """{"requiredSkillWeight":45,"preferredSkillWeight":15,"experienceWeight":15,"titleWeight":10,"locationWeight":5,"remoteWeight":5,"employmentTypeWeight":5,"minimumScoreFilter":0}""";
@@ -300,8 +358,10 @@ public sealed class WorkspaceSettings
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class AiUsageLog
+public sealed class AiUsageLog : IWorkspaceOwned
 {
+    [JsonIgnore]
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Workflow { get; set; } = "";
     public string Model { get; set; } = "";

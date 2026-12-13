@@ -79,7 +79,7 @@ export function setStoredApiKey(key) {
 }
 
 function buildAuthHeaders(extraHeaders = {}) {
-  const headers = { ...extraHeaders };
+  const headers = { "X-ApplyMate-Request": "1", ...extraHeaders };
   const apiKey = getStoredApiKey();
   if (apiKey) {
     headers["X-ApplyMate-Key"] = apiKey;
@@ -147,6 +147,7 @@ export async function apiFetch(path, options = {}) {
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "include",
     headers
   });
 
@@ -228,6 +229,14 @@ export async function downloadFile(path, fallbackFilename = "download") {
 // Health & System
 export const getHealth = () => apiFetch("/health");
 export const getSecurityInfo = () => apiFetch("/api/v1/system/security");
+
+// Candidate account & session
+export const registerAccount = (payload) => apiFetch("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) });
+export const loginAccount = (payload) => apiFetch("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) });
+export const logoutAccount = () => apiFetch("/api/v1/auth/logout", { method: "POST" });
+export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
+export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
+export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
 
 // Profile & Suggestions
 export const getProfile = () => apiFetch("/api/v1/candidate/profile");
