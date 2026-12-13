@@ -130,12 +130,14 @@ else
         ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password";
 
     builder.Services.AddDbContext<AppDbContext>(o =>
+    {
         o.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
         o.UseNpgsql(connectionString, npgsql =>
             npgsql.EnableRetryOnFailure(
                 maxRetryCount: 5,
                 maxRetryDelay: TimeSpan.FromSeconds(5),
-                errorCodesToAdd: null)));
+                errorCodesToAdd: null));
+    });
 }
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
