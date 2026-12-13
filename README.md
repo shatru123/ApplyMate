@@ -94,6 +94,7 @@ ApplyMate/
 | `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
 | `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
 | `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5080` / `3000` | Host ports; use `5081` / `3001` for the disposable E2E stack |
+| `APPLYMATE_PUBLIC_API_URL` | `http://localhost:5080` | API URL embedded in the dashboard; use `http://127.0.0.1:5081` for isolated E2E |
 
 ---
 
@@ -175,10 +176,12 @@ See [extension/README.md](extension/README.md) for detailed instructions.
   ```bash
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
   APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \\
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e down -v --remove-orphans
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
   APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \\
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e up -d --build
   cd tests/e2e
