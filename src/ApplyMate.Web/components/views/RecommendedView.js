@@ -296,6 +296,7 @@ export default function RecommendedView({
                       <div className="item-title-row">
                         <h3>{job.title}</h3>
                         <span className="badge badge-brand">{job.source}</span>
+                        <span className="badge badge-muted">{job.sourceType || "Unclassified source"}</span>
                         {job.isSaved && (
                           <span className="badge badge-success">Saved</span>
                         )}
@@ -311,6 +312,7 @@ export default function RecommendedView({
                         {job.workMode || (job.isRemote ? "Remote" : "Unspecified")} ·{" "}
                         {job.employmentType || "Full-time"}
                       </p>
+                      {job.sourceTrustNote && <p className="subtle small-text">{job.sourceTrustNote}</p>}
                     </div>
 
                     <div className="actions">
