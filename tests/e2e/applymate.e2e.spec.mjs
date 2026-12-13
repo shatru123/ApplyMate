@@ -8,7 +8,14 @@ import { Document, Packer, Paragraph, TextRun } from "docx";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
-const API_URL = process.env.APPLYMATE_API_URL || "http://localhost:5080";
+const API_URL = process.env.APPLYMATE_API_URL;
+if (!API_URL) {
+  throw new Error("APPLYMATE_API_URL must point to a disposable E2E API instance (never the normal workspace).");
+}
+const apiEndpoint = new URL(API_URL);
+if (!["localhost", "127.0.0.1"].includes(apiEndpoint.hostname) || !apiEndpoint.port || apiEndpoint.port === "5080") {
+  throw new Error("Destructive E2E tests only accept a local disposable API on an explicit non-default port (for example 5081).");
+}
 const SCREENSHOT_DIR =
   process.env.APPLYMATE_SCREENSHOT_DIR ||
   path.join(REPO_ROOT, "tests/e2e/screenshots");
@@ -118,6 +125,11 @@ function startMockAtsFormServer() {
 
 test.describe("ApplyMate AI Complete End-to-End Journeys", () => {
   test("Journeys A through G + Extension Safety + Responsive Screens", async ({ page, request }) => {
+    if (process.env.APPLYMATE_E2E_ISOLATED !== "true" ||
+        process.env.APPLYMATE_ALLOW_DESTRUCTIVE_E2E !== "true") {
+      throw new Error("This suite resets its workspace. Set APPLYMATE_E2E_ISOLATED=true and APPLYMATE_ALLOW_DESTRUCTIVE_E2E=true only for the disposable compose stack.");
+    }
+
     const consoleErrors = [];
     const pageErrors = [];
     const server500s = [];
