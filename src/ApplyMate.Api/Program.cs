@@ -76,13 +76,15 @@ builder.Services.AddRateLimiter(options =>
             return RateLimitPartition.GetNoLimiter("health");
 
         var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
+        var isAuthentication = httpContext.Request.Path.StartsWithSegments("/api/v1/auth/login") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/register");
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 600,
+                PermitLimit = isAuthentication ? 20 : 600,
                 Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 20,
+                QueueLimit = isAuthentication ? 0 : 20,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst
             });
     });
