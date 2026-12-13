@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace ApplyMate.Api;
 
 public static class ApplicationStages
@@ -140,6 +142,9 @@ public sealed class JobSource
     public string DisplayName { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public string? DefaultKeywords { get; set; }
+    // Per-run query context only. It is never persisted in the job-source table.
+    [NotMapped]
+    public string? SearchLocation { get; set; }
     public DateTime? LastSyncedAtUtc { get; set; }
     public string LastSyncStatus { get; set; } = "Never";
     public string? LastError { get; set; }
@@ -196,6 +201,24 @@ public sealed class JobPosting
     public DateTime? DismissedAtUtc { get; set; }
     public string LinkStatus { get; set; } = "Valid";
     public string? AiMatchAnalysisJson { get; set; }
+
+    // Provenance classification is derived from the provider key, not persisted.
+    // Neither label is an assurance that an employer or vacancy is genuine.
+    [NotMapped]
+    public string SourceType => Source.ToLowerInvariant() switch
+    {
+        "greenhouse" or "lever" or "ashby" or "smartrecruiters" => "ATS-hosted board",
+        "adzuna" or "jooble" or "remotive" => "Job aggregator",
+        _ => "Unclassified source"
+    };
+
+    [NotMapped]
+    public string SourceTrustNote => Source.ToLowerInvariant() switch
+    {
+        "greenhouse" or "lever" or "ashby" or "smartrecruiters" => "Fetched from an ATS-hosted board. Confirm the employer and vacancy details before applying.",
+        "adzuna" or "jooble" or "remotive" => "Aggregated listing. Follow the original vacancy link and verify the employer before sharing personal information.",
+        _ => "Source type is not classified. Verify the employer and vacancy independently."
+    };
 }
 
 public sealed class JobApplication
