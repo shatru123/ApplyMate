@@ -26,7 +26,6 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        // Only protect /api/* routes; allow CORS preflight, health probes, and OpenAPI docs.
         if (HttpMethods.IsOptions(context.Request.Method) ||
             !context.Request.Path.StartsWithSegments("/api"))
         {
@@ -35,8 +34,26 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
         }
 
         var configuredKey = GetConfiguredWorkspaceKey(configuration);
+        var origin = context.Request.Headers.Origin.FirstOrDefault();
+        var isExtensionOrigin = origin?.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) == true;
+
+        // Browser extensions are a separate trust boundary: never expose workspace data
+        // to an extension when the workspace key is not configured.
         if (string.IsNullOrWhiteSpace(configuredKey))
         {
+            if (isExtensionOrigin)
+            {
+                var correlationId = context.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? context.TraceIdentifier;
+                logger.LogWarning("Rejected extension API request because APPLYMATE_API_KEY is not configured. CorrelationId={CorrelationId}", correlationId);
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "Chrome extension access requires APPLYMATE_API_KEY. Configure the workspace key and enter the same key in extension settings.",
+                    "EXTENSION_AUTH_NOT_CONFIGURED",
+                    correlationId));
+                return;
+            }
+
             await next(context);
             return;
         }
