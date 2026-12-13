@@ -54,6 +54,8 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-disposable-password
       APPLYMATE_API_KEY: ""
+      APPLYMATE_REQUIRE_AUTHENTICATION: "false"
+      JOB_DISCOVERY_ENABLED: "false"
       APPLYMATE_EXTENSION_ID: ""
       APPLYMATE_WEB_ORIGIN: http://127.0.0.1:3001
       APPLYMATE_API_PORT: "5081"
