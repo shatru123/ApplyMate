@@ -22,7 +22,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Limits.MaxRequestBodySize = 20 * 1024 * 1024;
+    options.Limits.MaxRequestBodySize = 100 * 1024 * 1024;
 });
 
 builder.Services.Configure<FormOptions>(options =>
@@ -113,9 +113,23 @@ else
 
 builder.Services.AddCors(options => options.AddPolicy("local-web",
     policy => policy.SetIsOriginAllowed(origin =>
-            origin.Equals("http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
-            origin.Equals("http://127.0.0.1:3000", StringComparison.OrdinalIgnoreCase) ||
-            origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+    {
+        // Resolve configurable origins when the CORS policy is evaluated. This keeps test-host
+        // and environment-provided configuration aligned with the running application.
+        var configuredExtensionId = builder.Configuration["APPLYMATE_EXTENSION_ID"]?.Trim();
+        var allowedExtensionOrigin = configuredExtensionId is { Length: 32 } &&
+            configuredExtensionId.All(c => c is >= 'a' and <= 'p')
+                ? $"chrome-extension://{configuredExtensionId}"
+                : null;
+        var configuredWebOrigin = builder.Configuration["APPLYMATE_WEB_ORIGIN"]?.Trim();
+
+        return origin.Equals("http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
+               origin.Equals("http://127.0.0.1:3000", StringComparison.OrdinalIgnoreCase) ||
+               (!string.IsNullOrWhiteSpace(configuredWebOrigin) &&
+                origin.Equals(configuredWebOrigin, StringComparison.OrdinalIgnoreCase)) ||
+               (allowedExtensionOrigin is not null &&
+                origin.Equals(allowedExtensionOrigin, StringComparison.OrdinalIgnoreCase));
+    })
         .AllowAnyHeader()
         .AllowAnyMethod()
         .WithExposedHeaders("X-Correlation-Id", "X-Api-Version", "X-Total-Count", "Content-Disposition")));

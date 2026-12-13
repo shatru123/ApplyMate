@@ -212,14 +212,15 @@ public sealed class GeminiApiClient(
         using var document = ParseJsonSafe(rawJson);
         var root = document.RootElement;
 
-        var status = root.TryGetProperty("status", out var statusProp) && statusProp.ValueKind == JsonValueKind.String
-            ? statusProp.GetString()
-            : "completed";
+        if (!root.TryGetProperty("status", out var statusProp) || statusProp.ValueKind != JsonValueKind.String)
+            throw new GeminiApiException(GeminiErrorCategory.InvalidResponse,
+                "Gemini response did not include a valid interaction status.");
 
-        if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase))
+        var status = statusProp.GetString();
+        if (!string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase))
         {
-            var errMsg = ExtractInteractionErrorMessage(root) ?? $"Gemini interaction ended with status '{status}'.";
+            var errMsg = ExtractInteractionErrorMessage(root)
+                ?? $"Gemini interaction did not complete (status '{status}').";
             throw new GeminiApiException(GeminiErrorCategory.UpstreamError, errMsg);
         }
 
@@ -383,8 +384,18 @@ public sealed class GeminiApiClient(
 
     private static TimeSpan ComputeBackoffDelay(HttpResponseMessage response, int attempt)
     {
-        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero && delta <= TimeSpan.FromSeconds(5))
-            return delta;
+        const double maxRetryAfterSeconds = 30;
+
+        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
+            return TimeSpan.FromSeconds(Math.Min(delta.TotalSeconds, maxRetryAfterSeconds));
+
+        if (response.Headers.RetryAfter?.Date is { } retryDate)
+        {
+            var dateDelay = retryDate - DateTimeOffset.UtcNow;
+            if (dateDelay > TimeSpan.Zero)
+                return TimeSpan.FromSeconds(Math.Min(dateDelay.TotalSeconds, maxRetryAfterSeconds));
+        }
+
         var jitterMs = Random.Shared.Next(50, 200);
         return TimeSpan.FromMilliseconds((400 * Math.Pow(2, attempt)) + jitterMs);
     }

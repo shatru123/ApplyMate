@@ -51,9 +51,73 @@ jobs:
 
   compose:
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-disposable-password
+      APPLYMATE_API_KEY: ""
+      APPLYMATE_EXTENSION_ID: ""
+      APPLYMATE_WEB_ORIGIN: http://127.0.0.1:3001
+      APPLYMATE_API_PORT: "5081"
+      APPLYMATE_WEB_PORT: "3001"
+      APPLYMATE_PUBLIC_API_URL: http://127.0.0.1:5081
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
         run: docker compose config --quiet
-      - name: Build Docker images
-        run: docker compose build
+      - name: Start isolated PostgreSQL, API and Web stack
+        run: docker compose -p applymate-ci up -d --build
+      - name: Wait for PostgreSQL migrations and API readiness
+        run: |
+          for attempt in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:5081/health/ready >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -p applymate-ci logs
+          exit 1
+      - name: Verify PostgreSQL-backed profile persistence across API restart
+        run: |
+          curl --fail --silent --show-error -X PUT http://127.0.0.1:5081/api/v1/candidate/profile \
+            -H "Content-Type: application/json" \
+            -d '{"fullName":"ApplyMate CI Smoke","email":"ci@example.com","phone":"+10000000000","headline":"Database Smoke Test","summary":"PostgreSQL migration and persistence smoke test","yearsExperience":1,"skills":["C#"],"locations":["Remote"],"remotePreferred":true,"noticePeriod":"30 days","employmentHistoryJson":"[]","educationJson":"[]"}'
+          docker compose -p applymate-ci restart api
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:5081/health/ready >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent --show-error http://127.0.0.1:5081/api/v1/candidate/profile > /tmp/applymate-profile.json
+          grep -q "ApplyMate CI Smoke" /tmp/applymate-profile.json
+          curl --fail --silent --show-error http://127.0.0.1:5081/api/v1/settings >/dev/null
+          curl --fail --silent --show-error http://127.0.0.1:5081/api/v1/data/export > /tmp/applymate-backup.json
+          node -e "const b=require('/tmp/applymate-backup.json'); if(b.schemaVersion!=='1.1') process.exit(1)"
+      - name: Wait for dashboard readiness
+        run: |
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3001/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -p applymate-ci logs web
+          exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright dependencies
+        working-directory: tests/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run destructive Playwright journeys against isolated stack only
+        working-directory: tests/e2e
+        env:
+          APPLYMATE_API_URL: http://127.0.0.1:5081
+          APPLYMATE_WEB_URL: http://127.0.0.1:3001
+          APPLYMATE_E2E_ISOLATED: "true"
+          APPLYMATE_ALLOW_DESTRUCTIVE_E2E: "true"
+        run: npm run test:e2e
+      - name: Stop and delete disposable stack and volumes
+        if: always()
+        run: docker compose -p applymate-ci down -v --remove-orphans

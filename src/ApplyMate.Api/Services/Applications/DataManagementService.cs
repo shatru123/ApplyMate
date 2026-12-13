@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,8 @@ public sealed record ResumeBackupMetadataDto(
     string ParseSource,
     string? ParseWarning,
     string ParsedProfileJson,
-    string FileSha256);
+    string FileSha256,
+    string? FileContentBase64 = null);
 
 public sealed record WorkspaceBackupDto(
     string SchemaVersion,
@@ -138,25 +140,39 @@ public sealed class DataManagementService(
     {
         var profile = await db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
         var suggestions = await db.CandidateSuggestions.AsNoTracking().ToListAsync(ct);
-        var resumes = await db.ResumeDocuments
+        var resumeEntities = await db.ResumeDocuments
             .AsNoTracking()
             .OrderByDescending(x => x.UploadedAtUtc)
-            .Select(x => new ResumeBackupMetadataDto(
-                x.Id,
-                x.FileName,
-                x.ContentType,
-                x.SizeBytes,
-                x.ExtractedText,
-                x.UploadedAtUtc,
-                x.VersionLabel,
-                x.TargetRole,
-                x.IsPrimary,
-                x.ParseStatus,
-                x.ParseSource,
-                x.ParseWarning,
-                x.ParsedProfileJson,
-                x.FileSha256))
             .ToListAsync(ct);
+        var resumes = new List<ResumeBackupMetadataDto>(resumeEntities.Count);
+        long totalResumeBytes = 0;
+        var resumeRoot = ResolveResumeStorageRoot();
+
+        foreach (var resume in resumeEntities)
+        {
+            var safePath = ValidationHelpers.EnsureSafePathInsideRoot(resumeRoot, resume.StoragePath);
+            if (!File.Exists(safePath))
+                throw new InvalidOperationException($"Resume '{resume.FileName}' is missing from storage. Re-upload it before exporting a portable backup.");
+
+            var fileBytes = await File.ReadAllBytesAsync(safePath, ct);
+            totalResumeBytes += fileBytes.Length;
+            if (totalResumeBytes > 60L * 1024 * 1024)
+                throw new InvalidOperationException("Resume attachments exceed the 60 MB portable-backup limit. Export a PostgreSQL and resume-volume backup instead.");
+
+            var actualHash = Convert.ToHexString(SHA256.HashData(fileBytes)).ToLowerInvariant();
+            if (fileBytes.Length != resume.SizeBytes ||
+                !string.Equals(actualHash, resume.FileSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Resume '{resume.FileName}' failed its size or SHA-256 integrity check. Repair or re-upload it before exporting.");
+            }
+
+            resumes.Add(new ResumeBackupMetadataDto(
+                resume.Id, resume.FileName, resume.ContentType, resume.SizeBytes,
+                resume.ExtractedText, resume.UploadedAtUtc, resume.VersionLabel,
+                resume.TargetRole, resume.IsPrimary, resume.ParseStatus, resume.ParseSource,
+                resume.ParseWarning, resume.ParsedProfileJson, resume.FileSha256,
+                Convert.ToBase64String(fileBytes)));
+        }
 
         var tailoredResumes = await db.TailoredResumes.AsNoTracking().ToListAsync(ct);
         var jobSources = await db.JobSources.AsNoTracking().ToListAsync(ct);
@@ -168,7 +184,7 @@ public sealed class DataManagementService(
         var settings = await db.WorkspaceSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
 
         return new WorkspaceBackupDto(
-            SchemaVersion: "1.0",
+            SchemaVersion: "1.1",
             ExportedAtUtc: DateTime.UtcNow,
             CandidateProfile: profile,
             CandidateSuggestions: suggestions,
@@ -199,12 +215,17 @@ public sealed class DataManagementService(
         if (backupRoot.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("Backup payload must be a JSON object.");
 
+        var schemaVersion = "1.0";
         if (TryGetPropertyIgnoreCase(backupRoot, "schemaVersion", out var schemaEl) &&
             schemaEl.ValueKind == JsonValueKind.String)
         {
             var version = schemaEl.GetString()?.Trim();
-            if (!string.IsNullOrEmpty(version) && !string.Equals(version, "1.0", StringComparison.Ordinal))
-                throw new ArgumentException($"Unsupported backup schemaVersion '{version}'. Expected '1.0'.");
+            if (!string.IsNullOrEmpty(version))
+            {
+                if (version is not ("1.0" or "1.1"))
+                    throw new ArgumentException($"Unsupported backup schemaVersion '{version}'. Expected '1.0' or '1.1'.");
+                schemaVersion = version;
+            }
         }
 
         string[] knownSections =
@@ -259,7 +280,7 @@ public sealed class DataManagementService(
                 resumesEl.ValueKind == JsonValueKind.Array)
             {
                 var resumes = DeserializeSection<List<ResumeBackupMetadataDto>>(resumesEl, "resumes");
-                resumesUpserted = await UpsertResumesAsync(resumes, ct);
+                resumesUpserted = await UpsertResumesAsync(resumes, requireFileContent: schemaVersion == "1.1", ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "jobPostings", out var jobsEl) &&
@@ -709,8 +730,12 @@ public sealed class DataManagementService(
         return count;
     }
 
-    private async Task<int> UpsertResumesAsync(List<ResumeBackupMetadataDto> resumes, CancellationToken ct)
+    private async Task<int> UpsertResumesAsync(
+        List<ResumeBackupMetadataDto> resumes,
+        bool requireFileContent,
+        CancellationToken ct)
     {
+        const int maxResumeFileSizeBytes = 10 * 1024 * 1024;
         var count = 0;
         var existing = await db.ResumeDocuments.ToDictionaryAsync(x => x.Id, ct);
 
@@ -719,9 +744,61 @@ public sealed class DataManagementService(
             if (item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.FileName))
                 continue;
 
+            var safeFileName = Path.GetFileName(item.FileName);
+            var extension = Path.GetExtension(safeFileName).ToLowerInvariant();
+            string storagePath = existing.TryGetValue(item.Id, out var current)
+                ? current.StoragePath
+                : "";
+
+            if (!string.IsNullOrWhiteSpace(item.FileContentBase64))
+            {
+                if (item.FileContentBase64.Length > 14_000_000)
+                    throw new ArgumentException($"Resume '{safeFileName}' attachment exceeds the allowed encoded size.");
+
+                byte[] fileBytes;
+                try
+                {
+                    fileBytes = Convert.FromBase64String(item.FileContentBase64);
+                }
+                catch (FormatException ex)
+                {
+                    throw new ArgumentException($"Resume '{safeFileName}' has invalid base64 attachment data.", ex);
+                }
+
+                if (fileBytes.Length is 0 or > maxResumeFileSizeBytes || fileBytes.Length != item.SizeBytes)
+                    throw new ArgumentException($"Resume '{safeFileName}' attachment has an invalid file size.");
+
+                var validSignature = extension switch
+                {
+                    ".pdf" => fileBytes.AsSpan().StartsWith("%PDF-"u8),
+                    ".docx" => fileBytes.Length >= 4 &&
+                               fileBytes[0] == 0x50 && fileBytes[1] == 0x4B &&
+                               fileBytes[2] == 0x03 && fileBytes[3] == 0x04,
+                    _ => false
+                };
+                if (!validSignature)
+                    throw new ArgumentException($"Resume '{safeFileName}' attachment does not match a supported PDF or DOCX file.");
+
+                var actualHash = Convert.ToHexString(SHA256.HashData(fileBytes)).ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(item.FileSha256) ||
+                    !string.Equals(actualHash, item.FileSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException($"Resume '{safeFileName}' failed SHA-256 integrity verification.");
+
+                var root = ResolveResumeStorageRoot();
+                Directory.CreateDirectory(root);
+                var candidatePath = Path.Combine(root, $"{item.Id:N}{extension}");
+                storagePath = ValidationHelpers.EnsureSafePathInsideRoot(root, candidatePath);
+                await File.WriteAllBytesAsync(storagePath, fileBytes, ct);
+            }
+            else if (requireFileContent && item.SizeBytes > 0)
+            {
+                throw new ArgumentException($"Backup schema 1.1 requires the original file attachment for resume '{safeFileName}'.");
+            }
+
             if (existing.TryGetValue(item.Id, out var target))
             {
-                target.FileName = ValidationHelpers.SanitizeBounded(Path.GetFileName(item.FileName), 255);
+                target.FileName = ValidationHelpers.SanitizeBounded(safeFileName, 255);
+                target.StoragePath = storagePath;
                 target.ContentType = ValidationHelpers.SanitizeBounded(item.ContentType, 150);
                 target.SizeBytes = Math.Max(0, item.SizeBytes);
                 target.ExtractedText = ValidationHelpers.SanitizeBounded(item.ExtractedText, 30_000);
@@ -739,8 +816,8 @@ public sealed class DataManagementService(
                 target = new ResumeDocument
                 {
                     Id = item.Id,
-                    FileName = ValidationHelpers.SanitizeBounded(Path.GetFileName(item.FileName), 255),
-                    StoragePath = "", // Never accept filesystem paths from untrusted backup payloads.
+                    FileName = ValidationHelpers.SanitizeBounded(safeFileName, 255),
+                    StoragePath = storagePath,
                     ContentType = ValidationHelpers.SanitizeBounded(item.ContentType, 150),
                     SizeBytes = Math.Max(0, item.SizeBytes),
                     ExtractedText = ValidationHelpers.SanitizeBounded(item.ExtractedText, 30_000),
@@ -756,6 +833,13 @@ public sealed class DataManagementService(
                 };
                 db.ResumeDocuments.Add(target);
                 existing[target.Id] = target;
+            }
+
+            if (string.IsNullOrWhiteSpace(storagePath))
+            {
+                target.ParseWarning = ValidationHelpers.SanitizeOptionalBounded(
+                    string.Join(" ", new[] { target.ParseWarning, "Original resume file was not present in this legacy backup; upload the file again to enable downloads." }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                    1000);
             }
 
             count++;

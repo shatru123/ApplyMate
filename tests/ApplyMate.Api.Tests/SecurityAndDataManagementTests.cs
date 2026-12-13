@@ -53,6 +53,58 @@ public sealed class SecurityAndDataManagementTests
     }
 
     [Fact]
+    public async Task Extension_api_requires_exact_origin_allowlist_and_workspace_key()
+    {
+        var extensionId = new string('a', 32);
+        using (var noKeyFactory = new ApplyMateApiFactory(new Dictionary<string, string?>
+        {
+            ["APPLYMATE_EXTENSION_ID"] = extensionId
+        }))
+        using (var noKeyClient = noKeyFactory.CreateClient())
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
+            request.Headers.Add("Origin", $"chrome-extension://{extensionId}");
+            var response = await noKeyClient.SendAsync(request);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        }
+
+        using (var keyedFactory = new ApplyMateApiFactory(new Dictionary<string, string?>
+        {
+            ["APPLYMATE_EXTENSION_ID"] = extensionId,
+            ["Security:ApiKey"] = "extension-workspace-secret"
+        }))
+        using (var keyedClient = keyedFactory.CreateClient())
+        {
+            using var allowedPreflight = new HttpRequestMessage(HttpMethod.Options, "/api/v1/candidate/profile");
+            allowedPreflight.Headers.Add("Origin", $"chrome-extension://{extensionId}");
+            allowedPreflight.Headers.Add("Access-Control-Request-Method", "GET");
+            allowedPreflight.Headers.Add("Access-Control-Request-Headers", "x-applymate-key");
+            var preflightResponse = await keyedClient.SendAsync(allowedPreflight);
+            Assert.Equal(HttpStatusCode.NoContent, preflightResponse.StatusCode);
+            Assert.Equal($"chrome-extension://{extensionId}",
+                preflightResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
+
+            using var allowedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
+            allowedRequest.Headers.Add("Origin", $"chrome-extension://{extensionId}");
+            allowedRequest.Headers.Add("X-ApplyMate-Key", "extension-workspace-secret");
+            var allowedResponse = await keyedClient.SendAsync(allowedRequest);
+            Assert.Equal(HttpStatusCode.OK, allowedResponse.StatusCode);
+
+            // The dashboard keeps working when the extension secret is enabled.
+            using var webRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/candidate/profile");
+            webRequest.Headers.Add("Origin", "http://localhost:3000");
+            var webResponse = await keyedClient.SendAsync(webRequest);
+            Assert.Equal(HttpStatusCode.OK, webResponse.StatusCode);
+
+            using var deniedRequest = new HttpRequestMessage(HttpMethod.Options, "/api/v1/candidate/profile");
+            deniedRequest.Headers.Add("Origin", $"chrome-extension://{new string('b', 32)}");
+            deniedRequest.Headers.Add("Access-Control-Request-Method", "GET");
+            var deniedResponse = await keyedClient.SendAsync(deniedRequest);
+            Assert.False(deniedResponse.Headers.Contains("Access-Control-Allow-Origin"));
+        }
+    }
+
+    [Fact]
     public void Path_traversal_guard_rejects_escape_paths()
     {
         var root = Path.Combine(Path.GetTempPath(), "applymate_guard_root");
@@ -91,7 +143,7 @@ public sealed class SecurityAndDataManagementTests
             Assert.Equal(HttpStatusCode.OK, exportRes.StatusCode);
             var backupBytes = await exportRes.Content.ReadAsByteArrayAsync();
             var backupJson = JsonDocument.Parse(backupBytes);
-            Assert.Equal("1.0", backupJson.RootElement.GetProperty("schemaVersion").GetString());
+            Assert.Equal("1.1", backupJson.RootElement.GetProperty("schemaVersion").GetString());
             Assert.DoesNotContain("StoragePath", await exportRes.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
 
             // Reset rejects wrong phrase

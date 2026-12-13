@@ -26,7 +26,6 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        // Only protect /api/* routes; allow CORS preflight, health probes, and OpenAPI docs.
         if (HttpMethods.IsOptions(context.Request.Method) ||
             !context.Request.Path.StartsWithSegments("/api"))
         {
@@ -35,8 +34,38 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
         }
 
         var configuredKey = GetConfiguredWorkspaceKey(configuration);
+        var origin = context.Request.Headers["Origin"].FirstOrDefault();
+        var isExtensionOrigin = origin?.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) == true;
+        var configuredWebOrigin = configuration["APPLYMATE_WEB_ORIGIN"]?.Trim();
+        var isLocalWebOrigin =
+            string.Equals(origin, "http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, "http://127.0.0.1:3000", StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(configuredWebOrigin) &&
+             string.Equals(origin, configuredWebOrigin, StringComparison.OrdinalIgnoreCase));
+
+        // The browser dashboard cannot hold a server-side workspace secret. Its access is
+        // limited by the exact local CORS allowlist. Extension callers are separately keyed.
+        if (isLocalWebOrigin)
+        {
+            await next(context);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(configuredKey))
         {
+            if (isExtensionOrigin)
+            {
+                var correlationId = context.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? context.TraceIdentifier;
+                logger.LogWarning("Rejected extension API request because APPLYMATE_API_KEY is not configured. CorrelationId={CorrelationId}", correlationId);
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "Chrome extension access requires APPLYMATE_API_KEY. Configure the workspace key and enter the same key in extension settings.",
+                    "EXTENSION_AUTH_NOT_CONFIGURED",
+                    correlationId));
+                return;
+            }
+
             await next(context);
             return;
         }

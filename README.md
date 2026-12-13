@@ -15,7 +15,7 @@ Human review and explicit approval are mandatory across every workflow: ApplyMat
 - **Transparent Multi-Factor Job Matching**: Configurable weighted scoring across required skills, preferred skills, experience/seniority, job title relevance, location, work mode (Remote/Hybrid/Onsite), employment type, notice period, and compensation notes — with clear explanations (never presented as hiring probabilities) plus Save/Dismiss/Restore workflows.
 - **Application Pipeline & AI Assistant**: 12-stage configurable workflow (`Discovered` → `Withdrawn`), activity timeline events, follow-up task checklists, editable cover letters, screening question drafting with gap disclosures, recruiter outreach/follow-up/referral email drafts, and CSV/JSON exports.
 - **Interview Preparation & Analytics**: Job- and resume-grounded Technical, Behavioral, System Design, Coding, Resume Deep-Dive, and Vacancy-Specific questions with STAR outlines, practice answer storage, AI answer evaluation, conversion analytics, and due reminders.
-- **Data Portability & Security**: Localhost-bound Docker Compose services, optional `APPLYMATE_API_KEY` (`X-ApplyMate-Key` header), rate limiting, security headers, full JSON backup export/import, retention cleanup, and phrase-confirmed workspace reset.
+- **Data Portability & Security**: Localhost-bound Docker Compose services, an API key for browser-extension access, exact extension-origin allowlisting, rate limiting, security headers, portable JSON backup export/import with verified resume attachments, retention cleanup, and phrase-confirmed workspace reset.
 - **Chrome MV3 Extension**: Safe localhost-only profile/cover-letter loading, preview-before-fill, empty-field-only default, pre-filled & file-input protection, CAPTCHA/login blocker detection, and zero auto-submit behavior.
 
 ---
@@ -90,7 +90,11 @@ ApplyMate/
 | `GEMINI_API_KEY` | _(empty)_ | Server-side Gemini Developer API key (never exposed to browser/client code) |
 | `GEMINI_MODEL` | `gemini-4-hydrogen` | Configured Gemini model identifier (must support Interactions API) |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1` | Gemini API base URL (`POST {BaseUrl}/interactions`) |
-| `APPLYMATE_API_KEY` | _(empty)_ | Optional workspace key; when set, `/api/*` requests require `X-ApplyMate-Key` or `Bearer` token |
+| `APPLYMATE_API_KEY` | _(empty)_ | Workspace key; required for Chrome extension access. Extension-origin requests require `X-ApplyMate-Key` or `Bearer` token; configured local dashboard origins remain usable |
+| `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
+| `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
+| `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5080` / `3000` | Host ports; use `5081` / `3001` for the disposable E2E stack |
+| `APPLYMATE_PUBLIC_API_URL` | `http://localhost:5080` | API URL embedded in the dashboard; use `http://127.0.0.1:5081` for isolated E2E |
 
 ---
 
@@ -168,16 +172,36 @@ See [extension/README.md](extension/README.md) for detailed instructions.
   ```bash
   node --test tests/extension/autofill.test.mjs
   ```
-- **End-to-End Playwright Suite (requires running stack on ports `3000` & `5080`)**:
+- **End-to-End Playwright Suite (destructive; use a separate disposable Compose project)**:
   ```bash
-  cd tests/e2e && npm install && npx playwright install chromium && npm run test:e2e
+  APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
+  APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
+  APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
+  docker compose -p applymate-e2e down -v --remove-orphans
+  APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
+  APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
+  APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
+  docker compose -p applymate-e2e up -d --build
+  cd tests/e2e
+  npm ci
+  npx playwright install chromium
+  APPLYMATE_API_URL=http://127.0.0.1:5081 \
+  APPLYMATE_WEB_URL=http://127.0.0.1:3001 \
+  APPLYMATE_E2E_ISOLATED=true \
+  APPLYMATE_ALLOW_DESTRUCTIVE_E2E=true \
+  npm run test:e2e
+  cd ../..
+  docker compose -p applymate-e2e down -v --remove-orphans
   ```
+  The E2E suite resets its workspace before running. It refuses the normal API/web ports and requires explicit opt-in flags. Never target your personal workspace.
 
 ---
 
 ## Data Backup & Restore
 
-- **Workspace JSON Export/Import**: Use **Settings → Data Management** (`GET /api/v1/data/export` and `POST /api/v1/data/import`).
+- **Workspace JSON Export/Import**: Use **Settings → Data Management** (`GET /api/v1/data/export` and `POST /api/v1/data/import`). Schema 1.1 embeds each original PDF/DOCX attachment as base64 and verifies its size and SHA-256 on restore. Portable resume attachments are limited to 60 MB per workspace export. Legacy 1.0 imports remain supported but cannot recreate original file bytes that were not included.
 - **PostgreSQL Volume Backup**:
   ```bash
   docker compose exec -T postgres pg_dump -U applymate -d applymate > applymate-backup.sql
@@ -193,7 +217,7 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 
 - **API reports `Unavailable` on startup**: Check `docker compose logs api` and verify `postgres` is healthy (`docker compose ps`). `DatabaseStartupService` retries automatically and `/health/ready` returns `503` with diagnostics until migrations finish.
 - **Gemini errors**: Check **AI Assistant** or `/api/v1/ai/status` for configuration and error categories (`GEMINI_NOT_CONFIGURED`, `GEMINI_AUTH_FAILED`, `GEMINI_MODEL_UNAVAILABLE`, `GEMINI_RATE_LIMITED`). Verify `GEMINI_API_KEY` and `GEMINI_MODEL` in `.env` and restart `api` (`docker compose up -d api`).
-- **Extension cannot connect**: Ensure the API is running on `http://localhost:5080` and, if `APPLYMATE_API_KEY` is enabled, enter the matching key in the extension's Settings drawer.
+- **Extension cannot connect**: Ensure `APPLYMATE_EXTENSION_ID` matches the extension ID shown in `chrome://extensions`, `APPLYMATE_API_KEY` is set on the API, and the same key is entered in the extension's Settings drawer. Restart the API after changing `.env`.
 
 ---
 
@@ -201,5 +225,5 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 
 - **Scanned/Image-Only PDFs**: OCR is not enabled; upload text-based PDFs or DOCX files.
 - **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs.
-- **Local Single-User Posture**: Docker ports bind to `127.0.0.1` only. Before any multi-user or public deployment, enable `APPLYMATE_API_KEY` (or full user authentication/RBAC), TLS termination, and restricted CORS origins.
+- **Local Single-User Posture**: Docker ports bind to `127.0.0.1` only. Browser-extension requests require an API key and exact extension-origin allowlisting. Before any multi-user or public deployment, add full user authentication/RBAC, TLS termination, and production-grade origin controls.
 - **Human Verification Required**: AI outputs (parsed fields, suggestions, cover letters, screening drafts, interview feedback) may contain gaps or uncertainties and must be reviewed before use.
