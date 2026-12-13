@@ -398,7 +398,7 @@ public sealed class JobDiscoveryAndMatchingTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(2, result.RootElement.GetProperty("added").GetInt32());
-        Assert.Equal("Succeeded", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal("Completed", result.RootElement.GetProperty("status").GetString());
 
         var adzunaRequest = jobsHandler.Requests.Single(r => r.RequestUri?.Host == "api.adzuna.com");
         var adzunaQuery = Uri.UnescapeDataString(adzunaRequest.RequestUri!.Query);
