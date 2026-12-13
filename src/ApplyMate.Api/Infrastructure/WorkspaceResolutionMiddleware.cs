@@ -37,7 +37,7 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
             }
             else
             {
-                var origin = context.Request.Headers.Origin.FirstOrDefault();
+                var origin = context.Request.Headers["Origin"].FirstOrDefault();
                 var isExtensionOrigin = origin?.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) == true;
                 var providedKey = context.Request.Headers["X-ApplyMate-Key"].FirstOrDefault();
                 UserAccount? account = null;
