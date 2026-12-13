@@ -10,6 +10,24 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/v1/auth").WithTags("Authentication");
 
+        group.MapGet("/status", (IConfiguration configuration, IHostEnvironment environment) =>
+        {
+            var required = configuration.GetValue<bool?>("Security:RequireAuthentication")
+                ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
+            return Results.Ok(new { authenticationRequired = required, registrationEnabled = true });
+        }).AllowAnonymous();
+
+        group.MapPost("/extension-key", async (
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            var key = await accounts.GenerateExtensionApiKeyAsync(userId, ct);
+            return Results.Ok(new { apiKey = key, warning = "Copy this key now. It is shown only once; generating another key invalidates the previous key." });
+        });
+
         group.MapPost("/register", async (
             RegisterAccountRequest request,
             AccountService accounts,
