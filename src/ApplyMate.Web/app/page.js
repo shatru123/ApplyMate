@@ -1,7 +1,7 @@
 "use client";
 
-import WorkspaceShell from "../components/WorkspaceShell";
+import AuthGate from "../components/AuthGate";
 
 export default function HomePage() {
-  return <WorkspaceShell initialView="dashboard" />;
+  return <AuthGate />;
 }
