@@ -49,6 +49,8 @@ export default function DiscoverView({
   const [syncLocation, setSyncLocation] = useState("");
   const [syncRemoteOnly, setSyncRemoteOnly] = useState(false);
   const [includeRemotive, setIncludeRemotive] = useState(false);
+  const [includeAdzuna, setIncludeAdzuna] = useState(true);
+  const [includeJooble, setIncludeJooble] = useState(true);
   const [adHocGreenhouse, setAdHocGreenhouse] = useState("");
   const [adHocLever, setAdHocLever] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -65,6 +67,8 @@ export default function DiscoverView({
     location: "",
     source: "",
     workMode: "",
+    employmentType: "",
+    experienceLevel: "",
     remote: "",
     includeDismissed: false,
     includeStale: false,
@@ -102,6 +106,8 @@ export default function DiscoverView({
         location: activeFilters.location || undefined,
         source: activeFilters.source || undefined,
         workMode: activeFilters.workMode || undefined,
+        employmentType: activeFilters.employmentType || undefined,
+        experienceLevel: activeFilters.experienceLevel || undefined,
         remote:
           activeFilters.remote === ""
             ? undefined
@@ -197,7 +203,7 @@ export default function DiscoverView({
       .filter(Boolean);
 
     const hasEnabledSaved = sources.some((s) => s.enabled);
-    if (!hasEnabledSaved && !gh.length && !lv.length && !includeRemotive) {
+    if (!hasEnabledSaved && !gh.length && !lv.length && !includeRemotive && !includeAdzuna && !includeJooble) {
       notify(
         "error",
         "Add/enable at least one saved job source, enter a board slug, or check Remotive."
@@ -213,6 +219,8 @@ export default function DiscoverView({
         ashbyBoards: [],
         smartRecruitersBoards: [],
         includeRemotive,
+        includeAdzuna,
+        includeJooble,
         useSavedSources: true,
         keywords: syncKeywords.trim() || null,
         location: syncLocation.trim() || null,
@@ -428,7 +436,7 @@ export default function DiscoverView({
         <section className="panel" aria-labelledby="sync-runner-heading">
           <h2 id="sync-runner-heading">Sync Open Vacancies</h2>
           <p className="hint">
-            Fetch from all enabled saved sources plus optional ad-hoc board slugs or Remotive global remote feed.
+            Fetch from enabled ATS boards and selected India-wide aggregators. Leave keywords blank to build a query from the candidate profile; aggregator feeds require API credentials configured on the server.
           </p>
 
           <div className="view-stack-sm">
@@ -492,6 +500,22 @@ export default function DiscoverView({
                   onChange={(e) => setIncludeRemotive(e.target.checked)}
                 />
                 Include Remotive remote feed
+              </label>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={includeAdzuna}
+                  onChange={(e) => setIncludeAdzuna(e.target.checked)}
+                />
+                Search Adzuna India
+              </label>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={includeJooble}
+                  onChange={(e) => setIncludeJooble(e.target.checked)}
+                />
+                Search Jooble India
               </label>
             </div>
 
@@ -619,6 +643,34 @@ export default function DiscoverView({
               <option value="On-site">On-site</option>
             </select>
           </label>
+          <label className="field">
+            Employment Type
+            <select
+              className="control"
+              value={filters.employmentType}
+              onChange={(e) => setFilters((f) => ({ ...f, employmentType: e.target.value, page: 1 }))}
+            >
+              <option value="">Any type</option>
+              <option value="Full-time">Full-time</option>
+              <option value="Contract">Contract</option>
+              <option value="Part-time">Part-time</option>
+              <option value="Internship">Internship</option>
+            </select>
+          </label>
+          <label className="field">
+            Experience Level
+            <select
+              className="control"
+              value={filters.experienceLevel}
+              onChange={(e) => setFilters((f) => ({ ...f, experienceLevel: e.target.value, page: 1 }))}
+            >
+              <option value="">Any experience</option>
+              <option value="Entry">Entry</option>
+              <option value="Mid">Mid</option>
+              <option value="Senior">Senior</option>
+              <option value="Staff/Lead">Staff / Lead</option>
+            </select>
+          </label>
           <label className="inline-check">
             <input
               type="checkbox"
@@ -671,6 +723,7 @@ export default function DiscoverView({
                     <div className="item-title-row">
                       <h3>{job.title}</h3>
                       <span className="badge badge-brand">{job.source}</span>
+                      <span className="badge badge-muted">{job.sourceType || "Unclassified source"}</span>
                       {job.workMode && job.workMode !== "Unknown" && (
                         <span className="badge badge-muted">{job.workMode}</span>
                       )}
@@ -682,6 +735,7 @@ export default function DiscoverView({
                       {job.employmentType || "Full-time"}
                       {job.compensationText ? ` · ${job.compensationText}` : ""}
                     </p>
+                    {job.sourceTrustNote && <p className="subtle small-text">{job.sourceTrustNote}</p>}
                     {Array.isArray(job.skills) && job.skills.length > 0 && (
                       <div className="chip-group">
                         {job.skills.slice(0, 10).map((s) => (
