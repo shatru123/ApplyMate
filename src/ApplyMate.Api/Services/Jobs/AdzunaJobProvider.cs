@@ -119,14 +119,16 @@ public sealed class AdzunaJobProvider(IConfiguration configuration) : IJobSource
     private static string? FormatSalary(JsonElement item)
     {
         if (item.ValueKind != JsonValueKind.Object) return null;
-        var hasMin = item.TryGetProperty("salary_min", out var minElement) && minElement.TryGetDecimal(out var min);
-        var hasMax = item.TryGetProperty("salary_max", out var maxElement) && maxElement.TryGetDecimal(out var max);
+        decimal min = 0;
+        decimal max = 0;
+        var hasMin = item.TryGetProperty("salary_min", out var minElement) && minElement.TryGetDecimal(out min);
+        var hasMax = item.TryGetProperty("salary_max", out var maxElement) && maxElement.TryGetDecimal(out max);
         if (!hasMin && !hasMax) return null;
 
         var minText = hasMin ? min.ToString("N0", CultureInfo.InvariantCulture) : null;
         var maxText = hasMax ? max.ToString("N0", CultureInfo.InvariantCulture) : null;
         var salary = hasMin && hasMax ? $"₹{minText} - ₹{maxText}" :
             hasMin ? $"From ₹{minText}" : $"Up to ₹{maxText}";
-        return JobProviderHelpers.SanitizeBounded(salary, 200);
+        return ValidationHelpers.SanitizeBounded(salary, 200);
     }
 }
