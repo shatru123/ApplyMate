@@ -58,6 +58,7 @@ jobs:
       APPLYMATE_WEB_ORIGIN: http://127.0.0.1:3001
       APPLYMATE_API_PORT: "5081"
       APPLYMATE_WEB_PORT: "3001"
+      APPLYMATE_PUBLIC_API_URL: http://127.0.0.1:5081
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration
