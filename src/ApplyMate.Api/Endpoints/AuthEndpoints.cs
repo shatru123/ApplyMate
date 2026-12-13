@@ -77,9 +77,13 @@ public static class AuthEndpoints
             CancellationToken ct) =>
         {
             var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            if (!Guid.TryParse(rawId, out var userId))
+                return Results.Ok(new { authenticated = false });
+
             var account = await accounts.GetCurrentAsync(userId, ct);
-            return account is null ? Results.Unauthorized() : Results.Ok(account);
+            return account is null
+                ? Results.Ok(new { authenticated = false })
+                : Results.Ok(account);
         }).AllowAnonymous();
 
         return app;
