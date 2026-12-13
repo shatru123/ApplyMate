@@ -51,7 +51,7 @@ public static class ApplicationStages
     }
 }
 
-public sealed class CandidateProfile
+public sealed class CandidateProfile : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
@@ -86,7 +86,7 @@ public sealed class CandidateProfile
     public string CertificationsJson { get; set; } = "[]";
 }
 
-public sealed class CandidateSuggestion
+public sealed class CandidateSuggestion : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -101,7 +101,7 @@ public sealed class CandidateSuggestion
     public DateTime? ReviewedAtUtc { get; set; }
 }
 
-public sealed class ResumeDocument
+public sealed class ResumeDocument : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -124,7 +124,7 @@ public sealed class ResumeDocument
     public string FileSha256 { get; set; } = "";
 }
 
-public sealed class TailoredResume
+public sealed class TailoredResume : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -143,7 +143,7 @@ public sealed class TailoredResume
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class JobSource
+public sealed class JobSource : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -163,7 +163,7 @@ public sealed class JobSource
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class DiscoveryRun
+public sealed class DiscoveryRun : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -180,7 +180,7 @@ public sealed class DiscoveryRun
     public string ProviderReportsJson { get; set; } = "[]";
 }
 
-public sealed class JobPosting
+public sealed class JobPosting : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -269,7 +269,7 @@ public sealed class JobPosting
         host.EndsWith("." + registeredDomain, StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed class JobApplication
+public sealed class JobApplication : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -298,7 +298,7 @@ public sealed class JobApplication
     public string AttachmentsJson { get; set; } = "[]";
 }
 
-public sealed class ApplicationEvent
+public sealed class ApplicationEvent : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -311,7 +311,7 @@ public sealed class ApplicationEvent
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class FollowUpTask
+public sealed class FollowUpTask : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -325,7 +325,7 @@ public sealed class FollowUpTask
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class InterviewPrepItem
+public sealed class InterviewPrepItem : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
@@ -344,7 +344,7 @@ public sealed class InterviewPrepItem
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class WorkspaceSettings
+public sealed class WorkspaceSettings : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; } = WorkspaceContext.LocalWorkspaceId;
@@ -358,7 +358,7 @@ public sealed class WorkspaceSettings
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-public sealed class AiUsageLog
+public sealed class AiUsageLog : IWorkspaceOwned
 {
     [JsonIgnore]
     public Guid WorkspaceId { get; set; }
