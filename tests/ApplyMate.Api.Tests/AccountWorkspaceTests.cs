@@ -36,7 +36,8 @@ public sealed class AccountWorkspaceTests
 
         var registerA = await candidateA.PostAsJsonAsync("/api/v1/auth/register",
             new RegisterAccountRequest("Candidate Alpha", "alpha@example.com", "Alpha-secure-password-2026"));
-        Assert.Equal(HttpStatusCode.Created, registerA.StatusCode);
+        var registerABody = await registerA.Content.ReadAsStringAsync();
+        Assert.True(registerA.StatusCode == HttpStatusCode.Created, $"{registerA.StatusCode}: {registerABody}");
 
         var profileA = new CandidateProfileRequest(
             FullName: "Candidate Alpha",
