@@ -52,6 +52,7 @@ public static class ApplicationStages
 
 public sealed class CandidateProfile
 {
+    public Guid WorkspaceId { get; set; }
     public int Id { get; set; } = 1;
     public string FullName { get; set; } = "";
     public string Email { get; set; } = "";
@@ -85,6 +86,7 @@ public sealed class CandidateProfile
 
 public sealed class CandidateSuggestion
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? ResumeDocumentId { get; set; }
     public string FieldName { get; set; } = "";
@@ -98,6 +100,7 @@ public sealed class CandidateSuggestion
 
 public sealed class ResumeDocument
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string FileName { get; set; } = "";
     public string StoragePath { get; set; } = "";
@@ -119,6 +122,7 @@ public sealed class ResumeDocument
 
 public sealed class TailoredResume
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobPostingId { get; set; }
     public JobPosting? JobPosting { get; set; }
@@ -136,6 +140,7 @@ public sealed class TailoredResume
 
 public sealed class JobSource
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Provider { get; set; } = "";
     public string BoardSlug { get; set; } = "";
@@ -154,6 +159,7 @@ public sealed class JobSource
 
 public sealed class DiscoveryRun
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTime StartedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAtUtc { get; set; }
@@ -169,6 +175,7 @@ public sealed class DiscoveryRun
 
 public sealed class JobPosting
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string ExternalId { get; set; } = "";
     public string Source { get; set; } = "";
@@ -223,6 +230,7 @@ public sealed class JobPosting
 
 public sealed class JobApplication
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobPostingId { get; set; }
     public JobPosting? JobPosting { get; set; }
@@ -250,6 +258,7 @@ public sealed class JobApplication
 
 public sealed class ApplicationEvent
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobApplicationId { get; set; }
     public string EventType { get; set; } = "";
@@ -261,6 +270,7 @@ public sealed class ApplicationEvent
 
 public sealed class FollowUpTask
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid JobApplicationId { get; set; }
     public string Title { get; set; } = "";
@@ -273,6 +283,7 @@ public sealed class FollowUpTask
 
 public sealed class InterviewPrepItem
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? JobPostingId { get; set; }
     public Guid? JobApplicationId { get; set; }
@@ -290,6 +301,7 @@ public sealed class InterviewPrepItem
 
 public sealed class WorkspaceSettings
 {
+    public Guid WorkspaceId { get; set; }
     public int Id { get; set; } = 1;
     public string MatchingWeightsJson { get; set; } =
         """{"requiredSkillWeight":45,"preferredSkillWeight":15,"experienceWeight":15,"titleWeight":10,"locationWeight":5,"remoteWeight":5,"employmentTypeWeight":5,"minimumScoreFilter":0}""";
@@ -302,6 +314,7 @@ public sealed class WorkspaceSettings
 
 public sealed class AiUsageLog
 {
+    public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Workflow { get; set; } = "";
     public string Model { get; set; } = "";
