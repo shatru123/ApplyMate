@@ -34,11 +34,23 @@ public sealed class WorkspaceAuthMiddleware(RequestDelegate next, IConfiguration
         }
 
         var configuredKey = GetConfiguredWorkspaceKey(configuration);
-        var origin = context.Request.Headers.Origin.FirstOrDefault();
+        var origin = context.Request.Headers["Origin"].FirstOrDefault();
         var isExtensionOrigin = origin?.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) == true;
+        var configuredWebOrigin = configuration["APPLYMATE_WEB_ORIGIN"]?.Trim();
+        var isLocalWebOrigin =
+            string.Equals(origin, "http://localhost:3000", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(origin, "http://127.0.0.1:3000", StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(configuredWebOrigin) &&
+             string.Equals(origin, configuredWebOrigin, StringComparison.OrdinalIgnoreCase));
 
-        // Browser extensions are a separate trust boundary: never expose workspace data
-        // to an extension when the workspace key is not configured.
+        // The browser dashboard cannot hold a server-side workspace secret. Its access is
+        // limited by the exact local CORS allowlist. Extension callers are separately keyed.
+        if (isLocalWebOrigin)
+        {
+            await next(context);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(configuredKey))
         {
             if (isExtensionOrigin)
