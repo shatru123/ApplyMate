@@ -156,8 +156,8 @@ public sealed class DataManagementService(
 
             var fileBytes = await File.ReadAllBytesAsync(safePath, ct);
             totalResumeBytes += fileBytes.Length;
-            if (totalResumeBytes > 75L * 1024 * 1024)
-                throw new InvalidOperationException("Resume attachments exceed the 75 MB portable-backup limit. Export a PostgreSQL and resume-volume backup instead.");
+            if (totalResumeBytes > 60L * 1024 * 1024)
+                throw new InvalidOperationException("Resume attachments exceed the 60 MB portable-backup limit. Export a PostgreSQL and resume-volume backup instead.");
 
             var actualHash = Convert.ToHexString(SHA256.HashData(fileBytes)).ToLowerInvariant();
             if (fileBytes.Length != resume.SizeBytes ||
