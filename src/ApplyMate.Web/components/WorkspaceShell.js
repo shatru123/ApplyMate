@@ -9,7 +9,8 @@ import {
   getJobs,
   getProfile,
   getResumes,
-  getSettings
+  getSettings,
+  logoutAccount
 } from "../lib/api";
 import { ToastContainer } from "./ToastAndModal";
 import DashboardView from "./views/DashboardView";
@@ -132,7 +133,7 @@ function NavIcon({ id }) {
   }
 }
 
-export default function WorkspaceShell({ initialView = "dashboard" }) {
+export default function WorkspaceShell({ initialView = "dashboard", account = null }) {
   const [activeView, setActiveView] = useState(initialView);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -374,7 +375,7 @@ export default function WorkspaceShell({ initialView = "dashboard" }) {
 
         <div className="sidebar-footer">
           <p>
-            Single-user local workspace. AI assists drafting; human review &amp; manual submission required.
+            {account ? "Private candidate workspace. AI assists drafting; human review & manual submission required." : "Local-first workspace. AI assists drafting; human review & manual submission required."}
           </p>
         </div>
       </aside>
@@ -428,6 +429,17 @@ export default function WorkspaceShell({ initialView = "dashboard" }) {
             >
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
+            {account && (
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={async () => { await logoutAccount().catch(() => {}); window.location.assign("/"); }}
+                title={account.email}
+                data-testid="sign-out-btn"
+              >
+                Sign out
+              </button>
+            )}
           </div>
         </header>
 
