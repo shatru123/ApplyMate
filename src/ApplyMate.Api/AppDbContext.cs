@@ -86,6 +86,7 @@ public sealed class AppDbContext : DbContext
             e.Property(x => x.Email).HasMaxLength(254);
             e.Property(x => x.NormalizedEmail).HasMaxLength(254);
             e.Property(x => x.PasswordHash).HasMaxLength(500);
+            e.Property(x => x.ExtensionApiKeyHash).HasMaxLength(64);
             e.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
 
