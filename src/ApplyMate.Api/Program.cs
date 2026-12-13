@@ -93,6 +93,7 @@ builder.Services.AddHttpClient("jobs", c => c.Timeout = TimeSpan.FromSeconds(20)
 
 builder.Services.AddSingleton<DatabaseReadinessState>();
 builder.Services.AddHostedService<DatabaseStartupService>();
+builder.Services.AddHostedService<AutomaticJobDiscoveryService>();
 
 builder.Services.AddScoped<AiAssistantService>();
 builder.Services.AddScoped<ProfileService>();
@@ -129,6 +130,7 @@ else
         ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password";
 
     builder.Services.AddDbContext<AppDbContext>(o =>
+        o.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
         o.UseNpgsql(connectionString, npgsql =>
             npgsql.EnableRetryOnFailure(
                 maxRetryCount: 5,
