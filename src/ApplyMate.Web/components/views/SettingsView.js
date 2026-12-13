@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  createExtensionApiKey,
   exportWorkspaceBackup,
   formatDateTime,
   getSecurityInfo,
@@ -42,6 +43,8 @@ export default function SettingsView({
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [generatedExtensionKey, setGeneratedExtensionKey] = useState("");
+  const [generatingExtensionKey, setGeneratingExtensionKey] = useState(false);
 
   const [restoreJsonText, setRestoreJsonText] = useState("");
   const [importing, setImporting] = useState(false);
@@ -145,6 +148,20 @@ export default function SettingsView({
         ? "Workspace API key saved in local browser storage."
         : "Workspace API key cleared."
     );
+  };
+
+  const handleGenerateExtensionKey = async () => {
+    setGeneratingExtensionKey(true);
+    setGeneratedExtensionKey("");
+    try {
+      const result = await createExtensionApiKey();
+      setGeneratedExtensionKey(result?.apiKey || "");
+      notify("success", "A new workspace-scoped extension key was created. The previous key has been invalidated.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setGeneratingExtensionKey(false);
+    }
   };
 
   const handleDownloadBackup = async () => {
@@ -429,8 +446,27 @@ export default function SettingsView({
         <section className="panel" aria-labelledby="security-heading">
           <h2 id="security-heading">Workspace Security & API Key</h2>
           <p className="hint">
-            Configure optional workspace authentication (<code>X-ApplyMate-Key</code> header) when <code>APPLYMATE_API_KEY</code> is enabled on the backend.
+            Your candidate account is isolated from other workspaces. Generate a workspace-scoped key when connecting the Chrome extension; only a hash is stored by the API.
           </p>
+          <div className="actions">
+            <button type="button" className="btn secondary" onClick={handleGenerateExtensionKey} disabled={generatingExtensionKey}>
+              {generatingExtensionKey ? "Generating…" : "Generate Chrome Extension Key"}
+            </button>
+          </div>
+          {generatedExtensionKey && (
+            <div className="view-stack-sm">
+              <label className="field">
+                New extension key — copy it now
+                <textarea className="control" rows={3} readOnly value={generatedExtensionKey} />
+              </label>
+              <div className="actions">
+                <button type="button" className="btn secondary" onClick={() => navigator.clipboard?.writeText(generatedExtensionKey).then(() => notify("success", "Extension key copied."), () => notify("error", "Clipboard access was blocked."))}>
+                  Copy extension key
+                </button>
+              </div>
+              <p className="hint">Paste this key into the ApplyMate Chrome extension settings. It is shown only once; generating another key invalidates it.</p>
+            </div>
+          )}
 
           <label className="field">
             Workspace API Key (optional)
