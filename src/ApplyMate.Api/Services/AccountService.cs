@@ -85,6 +85,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
     {
         var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct);
         if (account is null) return null;
+        workspaceContext.UseWorkspace(account.WorkspaceId);
         var profile = await db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
         return new CurrentAccountResponse(
             account.Id,
