@@ -188,6 +188,39 @@ public sealed class GeminiApiClientTests
     }
 
     [Fact]
+    public async Task Rejects_incomplete_in_progress_and_missing_interaction_statuses()
+    {
+        foreach (var status in new[] { "incomplete", "in_progress" })
+        {
+            var partialHandler = new StubHandler(_ => OkJson(JsonSerializer.Serialize(new
+            {
+                id = "int_partial",
+                status,
+                steps = new[]
+                {
+                    new { type = "model_output", content = new[] { new { type = "text", text = "{\\\"partial\\\":true" } } }
+                }
+            })));
+            using var partialHttp = new HttpClient(partialHandler);
+            var partialClient = new GeminiApiClient(partialHttp, BuildConfig());
+
+            var ex = await Assert.ThrowsAsync<GeminiApiException>(() =>
+                partialClient.GenerateTextAsync("Return JSON", null, true, CancellationToken.None));
+            Assert.Equal(GeminiErrorCategory.UpstreamError, ex.Category);
+            Assert.Contains(status, ex.SafeMessage, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var missingStatusHandler = new StubHandler(_ => OkJson(
+            """{"steps":[{"type":"model_output","content":[{"type":"text","text":"partial output"}]}]}"""));
+        using var missingStatusHttp = new HttpClient(missingStatusHandler);
+        var missingStatusClient = new GeminiApiClient(missingStatusHttp, BuildConfig());
+
+        var missingStatusEx = await Assert.ThrowsAsync<GeminiApiException>(() =>
+            missingStatusClient.GenerateTextAsync("Hello", null, false, CancellationToken.None));
+        Assert.Equal(GeminiErrorCategory.InvalidResponse, missingStatusEx.Category);
+    }
+
+    [Fact]
     public void Health_snapshot_never_exposes_api_key()
     {
         var handler = new StubHandler(_ => OkJson("{}"));
