@@ -38,31 +38,22 @@ public sealed class AppDbContext : DbContext
 
     private void ApplyWorkspaceOwnership()
     {
-        // Snapshot entries because candidate profile/settings use a composite primary key
-        // with WorkspaceId. EF does not allow key mutation after tracking, even for Added
-        // entities, so those entries are safely reattached with the resolved workspace key.
-        var entries = ChangeTracker.Entries<IWorkspaceOwned>().ToList();
-        foreach (var entry in entries)
+        foreach (var entry in ChangeTracker.Entries<IWorkspaceOwned>())
         {
             if (entry.State == EntityState.Added)
             {
-                if (entry.Entity.WorkspaceId == _workspaceContext.WorkspaceId)
-                    continue;
-
                 var metadata = entry.Metadata.FindProperty(nameof(IWorkspaceOwned.WorkspaceId));
-                var isKeyProperty = metadata is not null && metadata.IsPrimaryKey();
-                if (isKeyProperty)
+                if (metadata is not null && metadata.IsPrimaryKey() &&
+                    entry.Entity.WorkspaceId != _workspaceContext.WorkspaceId)
                 {
-                    var entity = entry.Entity;
-                    entry.State = EntityState.Detached;
-                    entity.WorkspaceId = _workspaceContext.WorkspaceId;
-                    Entry(entity).State = EntityState.Added;
+                    throw new InvalidOperationException(
+                        "WorkspaceId must be assigned before adding a workspace-keyed profile or settings row.");
                 }
-                else
-                {
-                    // Never trust a WorkspaceId supplied by a client or imported backup.
+
+                // Non-key workspace ownership can safely be stamped before INSERT.
+                // Composite-key entities receive their workspace ID at construction time.
+                if (metadata is null || !metadata.IsPrimaryKey())
                     entry.Entity.WorkspaceId = _workspaceContext.WorkspaceId;
-                }
             }
             else if (entry.State is EntityState.Modified or EntityState.Deleted &&
                      entry.Entity.WorkspaceId != _workspaceContext.WorkspaceId)
@@ -71,6 +62,7 @@ public sealed class AppDbContext : DbContext
             }
         }
     }
+
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<UserAccount> UserAccounts => Set<UserAccount>();
     public DbSet<CandidateProfile> CandidateProfiles => Set<CandidateProfile>();
