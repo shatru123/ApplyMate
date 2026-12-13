@@ -38,12 +38,31 @@ public sealed class AppDbContext : DbContext
 
     private void ApplyWorkspaceOwnership()
     {
-        foreach (var entry in ChangeTracker.Entries<IWorkspaceOwned>())
+        // Snapshot entries because candidate profile/settings use a composite primary key
+        // with WorkspaceId. EF does not allow key mutation after tracking, even for Added
+        // entities, so those entries are safely reattached with the resolved workspace key.
+        var entries = ChangeTracker.Entries<IWorkspaceOwned>().ToList();
+        foreach (var entry in entries)
         {
             if (entry.State == EntityState.Added)
             {
-                // Never trust a WorkspaceId supplied by a client or imported backup.
-                entry.Entity.WorkspaceId = _workspaceContext.WorkspaceId;
+                if (entry.Entity.WorkspaceId == _workspaceContext.WorkspaceId)
+                    continue;
+
+                var metadata = entry.Metadata.FindProperty(nameof(IWorkspaceOwned.WorkspaceId));
+                var isKeyProperty = metadata is not null && metadata.IsPrimaryKey();
+                if (isKeyProperty)
+                {
+                    var entity = entry.Entity;
+                    entry.State = EntityState.Detached;
+                    entity.WorkspaceId = _workspaceContext.WorkspaceId;
+                    Entry(entity).State = EntityState.Added;
+                }
+                else
+                {
+                    // Never trust a WorkspaceId supplied by a client or imported backup.
+                    entry.Entity.WorkspaceId = _workspaceContext.WorkspaceId;
+                }
             }
             else if (entry.State is EntityState.Modified or EntityState.Deleted &&
                      entry.Entity.WorkspaceId != _workspaceContext.WorkspaceId)
