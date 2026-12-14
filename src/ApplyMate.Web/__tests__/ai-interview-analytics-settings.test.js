@@ -317,4 +317,57 @@ describe("AnalyticsView & SettingsView", () => {
     });
     window.localStorage.removeItem("applymate_api_key");
   });
+
+  it("changes the account password from Workspace Security and clears the form", async () => {
+    const fetchMock = setupDefaultFetchMock((url, method, options) => {
+      if (url === "/api/v1/auth/password/change" && method === "POST") {
+        return new Response(null, { status: 204 });
+      }
+      return undefined;
+    });
+    const notify = vi.fn();
+    render(
+      <SettingsView
+        onSettingsUpdated={vi.fn()}
+        onWorkspaceReset={vi.fn()}
+        onAuthKeyChanged={vi.fn()}
+        notify={notify}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("change-password-current")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("change-password-current"), {
+      target: { value: "Current-password-2026" }
+    });
+    fireEvent.change(screen.getByTestId("change-password-new"), {
+      target: { value: "New-candidate-password-2027" }
+    });
+    fireEvent.change(screen.getByTestId("change-password-confirm"), {
+      target: { value: "New-candidate-password-2027" }
+    });
+    fireEvent.click(screen.getByTestId("change-password-btn"));
+
+    await waitFor(() => {
+      const request = fetchMock.mock.calls.find(([url, options]) =>
+        String(url).endsWith("/api/v1/auth/password/change") && options?.method === "POST"
+      );
+      expect(request).toBeDefined();
+      expect(JSON.parse(request[1].body)).toEqual({
+        currentPassword: "Current-password-2026",
+        newPassword: "New-candidate-password-2027"
+      });
+    });
+
+    expect(notify).toHaveBeenCalledWith(
+      "success",
+      expect.stringContaining("Other browser sessions")
+    );
+    expect(screen.getByTestId("change-password-current")).toHaveValue("");
+    expect(screen.getByTestId("change-password-new")).toHaveValue("");
+    expect(screen.getByTestId("change-password-confirm")).toHaveValue("");
+  });
+
 });
