@@ -31,8 +31,10 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
             var rawUserId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
             var rawWorkspaceId = context.User.FindFirstValue("workspace_id");
             var claimedVersion = context.User.FindFirstValue("auth_version");
-            var validIds = Guid.TryParse(rawUserId, out var userId) &&
-                           Guid.TryParse(rawWorkspaceId, out var claimedWorkspaceId);
+            var userId = Guid.Empty;
+            var claimedWorkspaceId = Guid.Empty;
+            var validIds = Guid.TryParse(rawUserId, out userId) &&
+                           Guid.TryParse(rawWorkspaceId, out claimedWorkspaceId);
             var account = validIds
                 ? await db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == userId, context.RequestAborted)
                 : null;
