@@ -77,7 +77,8 @@ builder.Services.AddRateLimiter(options =>
 
         var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
         var isAuthentication = httpContext.Request.Path.StartsWithSegments("/api/v1/auth/login") ||
-                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/register");
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/register") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/change");
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions
