@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  changePassword,
   createExtensionApiKey,
   exportWorkspaceBackup,
   formatDateTime,
@@ -45,6 +46,11 @@ export default function SettingsView({
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [generatedExtensionKey, setGeneratedExtensionKey] = useState("");
   const [generatingExtensionKey, setGeneratingExtensionKey] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const [restoreJsonText, setRestoreJsonText] = useState("");
   const [importing, setImporting] = useState(false);
@@ -161,6 +167,31 @@ export default function SettingsView({
       notify("error", err.message);
     } finally {
       setGeneratingExtensionKey(false);
+    }
+  };
+
+  const handleChangePassword = async (event) => {
+    event.preventDefault();
+    if (newPassword.length < 12 || newPassword.length > 256) {
+      notify("error", "New password must contain between 12 and 256 characters.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      notify("error", "New password and confirmation do not match.");
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      await changePassword({ currentPassword, newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      notify("success", "Password updated. Other browser sessions and your Chrome extension key have been revoked.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -500,6 +531,65 @@ export default function SettingsView({
             >
               Clear
             </button>
+          </div>
+
+          <div className="divider" />
+          <div className="view-stack-sm">
+            <h3>Change account password</h3>
+            <p className="hint">
+              Your current password is required. Changing it signs out other browser sessions and revokes the existing Chrome extension key.
+            </p>
+            <form className="view-stack-sm" onSubmit={handleChangePassword}>
+              <label className="field">
+                Current password
+                <input
+                  className="control"
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                  maxLength={256}
+                  data-testid="change-password-current"
+                />
+              </label>
+              <label className="field">
+                New password
+                <input
+                  className="control"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  minLength={12}
+                  maxLength={256}
+                  data-testid="change-password-new"
+                />
+              </label>
+              <label className="field">
+                Confirm new password
+                <input
+                  className="control"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  required
+                  minLength={12}
+                  maxLength={256}
+                  data-testid="change-password-confirm"
+                />
+              </label>
+              <button
+                type="submit"
+                className="btn"
+                disabled={changingPassword || !currentPassword || !newPassword || !confirmNewPassword}
+                data-testid="change-password-btn"
+              >
+                {changingPassword ? "Updating…" : "Update password"}
+              </button>
+            </form>
           </div>
 
           {securityInfo && (

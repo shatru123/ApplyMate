@@ -30,3 +30,5 @@ public sealed class UserAccount
 public sealed record RegisterAccountRequest(string FullName, string Email, string Password);
 public sealed record LoginAccountRequest(string Email, string Password);
 public sealed record CurrentAccountResponse(Guid UserId, Guid WorkspaceId, string Email, string FullName, DateTime CreatedAtUtc);
+
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);

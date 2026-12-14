@@ -97,6 +97,37 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             account.CreatedAtUtc);
     }
 
+    public async Task<UserAccount> ChangePasswordAsync(
+        Guid userId,
+        ChangePasswordRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrEmpty(request.CurrentPassword))
+            throw new ArgumentException("Enter your current password.");
+        if (string.IsNullOrEmpty(request.NewPassword) ||
+            request.NewPassword.Length < 12 ||
+            request.NewPassword.Length > 256)
+            throw new ArgumentException("New password must contain between 12 and 256 characters.");
+
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+
+        if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
+            throw new InvalidCurrentPasswordException();
+
+        if (VerifyPassword(request.NewPassword, account.PasswordHash))
+            throw new ArgumentException("Choose a new password that is different from your current password.");
+
+        account.PasswordHash = HashPassword(request.NewPassword);
+        // A password change invalidates every previously issued browser session and extension key.
+        account.ExtensionApiKeyHash = null;
+        await db.SaveChangesAsync(ct);
+        return account;
+    }
+
+    public static string GetAuthVersion(string passwordHash) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? ""))).ToLowerInvariant();
+
     public async Task<string> GenerateExtensionApiKeyAsync(Guid userId, CancellationToken ct)
     {
         var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
@@ -141,3 +172,5 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
 }
 
 public sealed class DuplicateAccountException(string message) : Exception(message);
+
+public sealed class InvalidCurrentPasswordException : Exception;

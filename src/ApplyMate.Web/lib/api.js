@@ -237,6 +237,10 @@ export const logoutAccount = () => apiFetch("/api/v1/auth/logout", { method: "PO
 export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
 export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
 export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
+export const changePassword = (payload) => apiFetch("/api/v1/auth/password/change", {
+  method: "POST",
+  body: JSON.stringify(payload)
+});
 
 // Profile & Suggestions
 export const getProfile = () => apiFetch("/api/v1/candidate/profile");

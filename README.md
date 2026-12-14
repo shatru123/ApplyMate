@@ -8,7 +8,7 @@ Human review and explicit approval are mandatory across every workflow: ApplyMat
 
 ## Key Capabilities
 
-- **Candidate Accounts & Isolated Workspaces**: Email/password registration, HTTP-only session cookies, CSRF-protected writes, per-workspace EF Core query filters, isolated candidate data, and one-time generated extension keys stored as hashes.
+- **Candidate Accounts & Isolated Workspaces**: Email/password registration, HTTP-only session cookies, CSRF-protected writes, per-workspace EF Core query filters, isolated candidate data, one-time generated extension keys stored as hashes, and password change with revocation of older browser sessions and extension keys.
 - **Candidate Profile & Verification Queue**: Structured editing for contact links, summary, experience, skills, employment history, education, projects, achievements, certifications, work authorization, preferences, and voluntary compensation — with completeness scoring and a pending AI suggestions approval queue.
 - **Resume Version Management & Tailored Exports**: PDF and DOCX upload (magic-byte verified, path-safe local storage outside web roots), layout-aware text extraction, Gemini or deterministic parsing, version tracking, vacancy-grounded tailored resume generation, markdown editing, and ATS-friendly **PDF** and **DOCX** export.
 - **Google Gemini Interactions API Integration**: Server-side HTTP client targeting `/v1/interactions` (`gemini-4-hydrogen` default, configurable via `GEMINI_MODEL`), JSON-schema structured outputs, controlled retries, categorized error diagnostics, and PII-free token usage telemetry.
