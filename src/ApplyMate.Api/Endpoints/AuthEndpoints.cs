@@ -65,6 +65,34 @@ public static class AuthEndpoints
             return Results.Ok(await accounts.GetCurrentAsync(account.Id, ct));
         }).AllowAnonymous();
 
+        group.MapPost("/password/change", async (
+            ChangePasswordRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+
+            try
+            {
+                var account = await accounts.ChangePasswordAsync(userId, request, ct);
+                // Re-issue only this browser's cookie with the new auth version. Other sessions
+                // still carry the old version and are rejected by WorkspaceResolutionMiddleware.
+                await SignInAsync(context, account);
+                return Results.NoContent();
+            }
+            catch (InvalidCurrentPasswordException)
+            {
+                return Results.BadRequest(new { error = "Current password is incorrect.", code = "CURRENT_PASSWORD_INVALID" });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+        });
+
         group.MapPost("/logout", async (HttpContext context) =>
         {
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -95,7 +123,8 @@ public static class AuthEndpoints
         {
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new Claim(ClaimTypes.Email, account.Email),
-            new Claim("workspace_id", account.WorkspaceId.ToString())
+            new Claim("workspace_id", account.WorkspaceId.ToString()),
+            new Claim("auth_version", AccountService.GetAuthVersion(account.PasswordHash))
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         return context.SignInAsync(
