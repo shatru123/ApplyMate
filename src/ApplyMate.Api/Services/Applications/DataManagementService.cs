@@ -253,6 +253,9 @@ public sealed class DataManagementService(
             var prepItemsUpserted = 0;
             var suggestionsUpserted = 0;
 
+            var idMap = new Dictionary<Guid, Guid>();
+            var currentWorkspaceId = db.CurrentWorkspaceId;
+
             if (TryGetPropertyIgnoreCase(backupRoot, "candidateProfile", out var profileEl) &&
                 profileEl.ValueKind == JsonValueKind.Object)
             {
@@ -273,21 +276,33 @@ public sealed class DataManagementService(
                 sourcesEl.ValueKind == JsonValueKind.Array)
             {
                 var sources = DeserializeSection<List<JobSource>>(sourcesEl, "jobSources");
-                jobSourcesUpserted = await UpsertJobSourcesAsync(sources, ct);
+                var foreignIds = await db.JobSources.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                jobSourcesUpserted = await UpsertJobSourcesAsync(sources, foreignIds, idMap, ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "resumes", out var resumesEl) &&
                 resumesEl.ValueKind == JsonValueKind.Array)
             {
                 var resumes = DeserializeSection<List<ResumeBackupMetadataDto>>(resumesEl, "resumes");
-                resumesUpserted = await UpsertResumesAsync(resumes, requireFileContent: schemaVersion == "1.1", ct);
+                var foreignIds = await db.ResumeDocuments.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                resumesUpserted = await UpsertResumesAsync(resumes, foreignIds, idMap, requireFileContent: schemaVersion == "1.1", ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "jobPostings", out var jobsEl) &&
                 jobsEl.ValueKind == JsonValueKind.Array)
             {
                 var jobs = DeserializeSection<List<JobPosting>>(jobsEl, "jobPostings");
-                jobPostingsUpserted = await UpsertJobPostingsAsync(jobs, ct);
+                var foreignIds = await db.JobPostings.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                jobPostingsUpserted = await UpsertJobPostingsAsync(jobs, foreignIds, idMap, ct);
             }
 
             await db.SaveChangesAsync(ct);
@@ -299,7 +314,11 @@ public sealed class DataManagementService(
                 tailoredEl.ValueKind == JsonValueKind.Array)
             {
                 var tailored = DeserializeSection<List<TailoredResume>>(tailoredEl, "tailoredResumes");
-                tailoredResumesUpserted = await UpsertTailoredResumesAsync(tailored, knownJobIds, knownResumeIds, ct);
+                var foreignIds = await db.TailoredResumes.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                tailoredResumesUpserted = await UpsertTailoredResumesAsync(tailored, knownJobIds, knownResumeIds, foreignIds, idMap, ct);
                 await db.SaveChangesAsync(ct);
             }
 
@@ -309,7 +328,11 @@ public sealed class DataManagementService(
                 appsEl.ValueKind == JsonValueKind.Array)
             {
                 var apps = DeserializeSection<List<JobApplication>>(appsEl, "jobApplications");
-                applicationsUpserted = await UpsertJobApplicationsAsync(apps, knownJobIds, knownResumeIds, knownTailoredIds, ct);
+                var foreignIds = await db.JobApplications.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                applicationsUpserted = await UpsertJobApplicationsAsync(apps, knownJobIds, knownResumeIds, knownTailoredIds, foreignIds, idMap, ct);
                 await db.SaveChangesAsync(ct);
             }
 
@@ -319,28 +342,44 @@ public sealed class DataManagementService(
                 eventsEl.ValueKind == JsonValueKind.Array)
             {
                 var events = DeserializeSection<List<ApplicationEvent>>(eventsEl, "applicationEvents");
-                eventsUpserted = await UpsertApplicationEventsAsync(events, knownAppIds, ct);
+                var foreignIds = await db.ApplicationEvents.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                eventsUpserted = await UpsertApplicationEventsAsync(events, knownAppIds, foreignIds, idMap, ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "followUpTasks", out var tasksEl) &&
                 tasksEl.ValueKind == JsonValueKind.Array)
             {
                 var tasks = DeserializeSection<List<FollowUpTask>>(tasksEl, "followUpTasks");
-                tasksUpserted = await UpsertFollowUpTasksAsync(tasks, knownAppIds, ct);
+                var foreignIds = await db.FollowUpTasks.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                tasksUpserted = await UpsertFollowUpTasksAsync(tasks, knownAppIds, foreignIds, idMap, ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "interviewPrepItems", out var prepEl) &&
                 prepEl.ValueKind == JsonValueKind.Array)
             {
                 var prepItems = DeserializeSection<List<InterviewPrepItem>>(prepEl, "interviewPrepItems");
-                prepItemsUpserted = await UpsertInterviewPrepItemsAsync(prepItems, knownAppIds, knownJobIds, ct);
+                var foreignIds = await db.InterviewPrepItems.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                prepItemsUpserted = await UpsertInterviewPrepItemsAsync(prepItems, knownAppIds, knownJobIds, foreignIds, idMap, ct);
             }
 
             if (TryGetPropertyIgnoreCase(backupRoot, "candidateSuggestions", out var suggEl) &&
                 suggEl.ValueKind == JsonValueKind.Array)
             {
                 var suggestions = DeserializeSection<List<CandidateSuggestion>>(suggEl, "candidateSuggestions");
-                suggestionsUpserted = await UpsertCandidateSuggestionsAsync(suggestions, knownResumeIds, ct);
+                var foreignIds = await db.CandidateSuggestions.IgnoreQueryFilters()
+                    .Where(x => x.WorkspaceId != currentWorkspaceId)
+                    .Select(x => x.Id)
+                    .ToHashSetAsync(ct);
+                suggestionsUpserted = await UpsertCandidateSuggestionsAsync(suggestions, knownResumeIds, foreignIds, idMap, ct);
             }
 
             await db.SaveChangesAsync(ct);
@@ -427,6 +466,25 @@ public sealed class DataManagementService(
         if (string.IsNullOrWhiteSpace(resumeStorageRoot))
             throw new ArgumentException("Resume storage root is required.");
 
+        var deletedFiles = await ExecuteInTransactionIfRelationalAsync(
+            () => PurgeCurrentWorkspaceInternalAsync(resumeStorageRoot, reseedDefaults: true, ct),
+            ct);
+
+        return new WorkspaceResetResultDto(
+            ResetCompleted: true,
+            DeletedFilesCount: deletedFiles,
+            ResetAtUtc: DateTime.UtcNow);
+    }
+
+    internal async Task<int> PurgeCurrentWorkspaceInternalAsync(
+        string? resumeStorageRoot,
+        bool reseedDefaults,
+        CancellationToken ct)
+    {
+        var storageRoot = string.IsNullOrWhiteSpace(resumeStorageRoot)
+            ? ResolveResumeStorageRoot()
+            : resumeStorageRoot;
+
         var candidateFiles = new HashSet<string>(StringComparer.Ordinal);
         var storedPaths = await db.ResumeDocuments
             .AsNoTracking()
@@ -438,7 +496,7 @@ public sealed class DataManagementService(
         {
             try
             {
-                var safePath = ValidationHelpers.EnsureSafePathInsideRoot(resumeStorageRoot, storedPath);
+                var safePath = ValidationHelpers.EnsureSafePathInsideRoot(storageRoot, storedPath);
                 candidateFiles.Add(safePath);
             }
             catch (InvalidOperationException ex)
@@ -447,35 +505,37 @@ public sealed class DataManagementService(
             }
         }
 
-        if (Directory.Exists(resumeStorageRoot))
+        var workspaceDir = ValidationHelpers.EnsureSafePathInsideRoot(
+            storageRoot,
+            Path.Combine(storageRoot, db.CurrentWorkspaceId.ToString("N")));
+
+        if (Directory.Exists(workspaceDir))
         {
-            foreach (var file in Directory.EnumerateFiles(resumeStorageRoot, "*", SearchOption.TopDirectoryOnly))
+            foreach (var file in Directory.EnumerateFiles(workspaceDir, "*", SearchOption.TopDirectoryOnly))
             {
-                var safePath = ValidationHelpers.EnsureSafePathInsideRoot(resumeStorageRoot, file);
+                var safePath = ValidationHelpers.EnsureSafePathInsideRoot(storageRoot, file);
                 candidateFiles.Add(safePath);
             }
         }
 
-        await ExecuteInTransactionIfRelationalAsync(async () =>
-        {
-            db.InterviewPrepItems.RemoveRange(await db.InterviewPrepItems.ToListAsync(ct));
-            db.FollowUpTasks.RemoveRange(await db.FollowUpTasks.ToListAsync(ct));
-            db.ApplicationEvents.RemoveRange(await db.ApplicationEvents.ToListAsync(ct));
-            db.JobApplications.RemoveRange(await db.JobApplications.ToListAsync(ct));
-            db.TailoredResumes.RemoveRange(await db.TailoredResumes.ToListAsync(ct));
-            db.CandidateSuggestions.RemoveRange(await db.CandidateSuggestions.ToListAsync(ct));
-            db.ResumeDocuments.RemoveRange(await db.ResumeDocuments.ToListAsync(ct));
-            db.JobPostings.RemoveRange(await db.JobPostings.ToListAsync(ct));
-            db.JobSources.RemoveRange(await db.JobSources.ToListAsync(ct));
-            db.DiscoveryRuns.RemoveRange(await db.DiscoveryRuns.ToListAsync(ct));
-            db.AiUsageLogs.RemoveRange(await db.AiUsageLogs.ToListAsync(ct));
-            db.CandidateProfiles.RemoveRange(await db.CandidateProfiles.ToListAsync(ct));
-            db.WorkspaceSettings.RemoveRange(await db.WorkspaceSettings.ToListAsync(ct));
+        db.InterviewPrepItems.RemoveRange(await db.InterviewPrepItems.ToListAsync(ct));
+        db.FollowUpTasks.RemoveRange(await db.FollowUpTasks.ToListAsync(ct));
+        db.ApplicationEvents.RemoveRange(await db.ApplicationEvents.ToListAsync(ct));
+        db.JobApplications.RemoveRange(await db.JobApplications.ToListAsync(ct));
+        db.TailoredResumes.RemoveRange(await db.TailoredResumes.ToListAsync(ct));
+        db.CandidateSuggestions.RemoveRange(await db.CandidateSuggestions.ToListAsync(ct));
+        db.ResumeDocuments.RemoveRange(await db.ResumeDocuments.ToListAsync(ct));
+        db.JobPostings.RemoveRange(await db.JobPostings.ToListAsync(ct));
+        db.JobSources.RemoveRange(await db.JobSources.ToListAsync(ct));
+        db.DiscoveryRuns.RemoveRange(await db.DiscoveryRuns.ToListAsync(ct));
+        db.AiUsageLogs.RemoveRange(await db.AiUsageLogs.ToListAsync(ct));
+        db.CandidateProfiles.RemoveRange(await db.CandidateProfiles.ToListAsync(ct));
+        db.WorkspaceSettings.RemoveRange(await db.WorkspaceSettings.ToListAsync(ct));
 
-            await db.SaveChangesAsync(ct);
-            await DatabaseStartupService.SeedDefaultsAsync(db, ct);
-            return true;
-        }, ct);
+        await db.SaveChangesAsync(ct);
+
+        if (reseedDefaults)
+            await DatabaseStartupService.SeedWorkspaceDefaultsAsync(db, db.CurrentWorkspaceId, ct);
 
         var deletedFiles = 0;
         foreach (var safeFile in candidateFiles)
@@ -485,10 +545,10 @@ public sealed class DataManagementService(
             deletedFiles++;
         }
 
-        return new WorkspaceResetResultDto(
-            ResetCompleted: true,
-            DeletedFilesCount: deletedFiles,
-            ResetAtUtc: DateTime.UtcNow);
+        if (Directory.Exists(workspaceDir) && !Directory.EnumerateFileSystemEntries(workspaceDir).Any())
+            Directory.Delete(workspaceDir);
+
+        return deletedFiles;
     }
 
     private async Task<T> ExecuteInTransactionIfRelationalAsync<T>(
@@ -518,6 +578,7 @@ public sealed class DataManagementService(
         settings = new WorkspaceSettings
         {
             Id = 1,
+            WorkspaceId = db.CurrentWorkspaceId,
             AllowedStageTransitionsJson = JsonSerializer.Serialize(ApplicationStages.DefaultTransitions, CaseInsensitiveJsonOptions),
             UpdatedAtUtc = DateTime.UtcNow
         };
@@ -627,7 +688,7 @@ public sealed class DataManagementService(
         var profile = await db.CandidateProfiles.FirstOrDefaultAsync(x => x.Id == 1, ct);
         if (profile is null)
         {
-            profile = new CandidateProfile { Id = 1 };
+            profile = new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
             db.CandidateProfiles.Add(profile);
         }
 
@@ -677,7 +738,27 @@ public sealed class DataManagementService(
         settings.UpdatedAtUtc = DateTime.UtcNow;
     }
 
-    private async Task<int> UpsertJobSourcesAsync(List<JobSource> sources, CancellationToken ct)
+    private static Guid MapImportId(Guid rawId, ISet<Guid> foreignIds, Dictionary<Guid, Guid> idMap)
+    {
+        if (rawId == Guid.Empty)
+            return Guid.NewGuid();
+        if (idMap.TryGetValue(rawId, out var mapped))
+            return mapped;
+        if (!foreignIds.Contains(rawId))
+            return rawId;
+        var next = Guid.NewGuid();
+        idMap[rawId] = next;
+        return next;
+    }
+
+    private static Guid? ResolveMappedId(Guid? rawId, Dictionary<Guid, Guid> idMap) =>
+        rawId is null ? null : idMap.TryGetValue(rawId.Value, out var mapped) ? mapped : rawId.Value;
+
+    private async Task<int> UpsertJobSourcesAsync(
+        List<JobSource> sources,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
+        CancellationToken ct)
     {
         var count = 0;
         var existingByKey = await db.JobSources.ToDictionaryAsync(
@@ -690,11 +771,13 @@ public sealed class DataManagementService(
             if (string.IsNullOrWhiteSpace(src.Provider) || string.IsNullOrWhiteSpace(src.BoardSlug))
                 continue;
 
-            var id = src.Id == Guid.Empty ? Guid.NewGuid() : src.Id;
+            var id = MapImportId(src.Id, foreignIds, idMap);
             var key = $"{src.Provider.Trim().ToLowerInvariant()}:{src.BoardSlug.Trim().ToLowerInvariant()}";
 
             if (existingById.TryGetValue(id, out var target) || existingByKey.TryGetValue(key, out target))
             {
+                if (src.Id != Guid.Empty && target.Id != src.Id)
+                    idMap[src.Id] = target.Id;
                 target.DisplayName = ValidationHelpers.SanitizeBounded(src.DisplayName, 200);
                 target.Enabled = src.Enabled;
                 target.DefaultKeywords = ValidationHelpers.SanitizeOptionalBounded(src.DefaultKeywords, 300);
@@ -732,6 +815,8 @@ public sealed class DataManagementService(
 
     private async Task<int> UpsertResumesAsync(
         List<ResumeBackupMetadataDto> resumes,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         bool requireFileContent,
         CancellationToken ct)
     {
@@ -744,9 +829,10 @@ public sealed class DataManagementService(
             if (item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.FileName))
                 continue;
 
+            var targetId = MapImportId(item.Id, foreignIds, idMap);
             var safeFileName = Path.GetFileName(item.FileName);
             var extension = Path.GetExtension(safeFileName).ToLowerInvariant();
-            string storagePath = existing.TryGetValue(item.Id, out var current)
+            string storagePath = existing.TryGetValue(targetId, out var current)
                 ? current.StoragePath
                 : "";
 
@@ -785,8 +871,11 @@ public sealed class DataManagementService(
                     throw new ArgumentException($"Resume '{safeFileName}' failed SHA-256 integrity verification.");
 
                 var root = ResolveResumeStorageRoot();
-                Directory.CreateDirectory(root);
-                var candidatePath = Path.Combine(root, $"{item.Id:N}{extension}");
+                var workspaceDir = ValidationHelpers.EnsureSafePathInsideRoot(
+                    root,
+                    Path.Combine(root, db.CurrentWorkspaceId.ToString("N")));
+                Directory.CreateDirectory(workspaceDir);
+                var candidatePath = Path.Combine(workspaceDir, $"{targetId:N}{extension}");
                 storagePath = ValidationHelpers.EnsureSafePathInsideRoot(root, candidatePath);
                 await File.WriteAllBytesAsync(storagePath, fileBytes, ct);
             }
@@ -795,7 +884,7 @@ public sealed class DataManagementService(
                 throw new ArgumentException($"Backup schema 1.1 requires the original file attachment for resume '{safeFileName}'.");
             }
 
-            if (existing.TryGetValue(item.Id, out var target))
+            if (existing.TryGetValue(targetId, out var target))
             {
                 target.FileName = ValidationHelpers.SanitizeBounded(safeFileName, 255);
                 target.StoragePath = storagePath;
@@ -815,7 +904,7 @@ public sealed class DataManagementService(
             {
                 target = new ResumeDocument
                 {
-                    Id = item.Id,
+                    Id = targetId,
                     FileName = ValidationHelpers.SanitizeBounded(safeFileName, 255),
                     StoragePath = storagePath,
                     ContentType = ValidationHelpers.SanitizeBounded(item.ContentType, 150),
@@ -848,7 +937,11 @@ public sealed class DataManagementService(
         return count;
     }
 
-    private async Task<int> UpsertJobPostingsAsync(List<JobPosting> jobs, CancellationToken ct)
+    private async Task<int> UpsertJobPostingsAsync(
+        List<JobPosting> jobs,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
+        CancellationToken ct)
     {
         var count = 0;
         var existingById = await db.JobPostings.ToDictionaryAsync(x => x.Id, ct);
@@ -859,12 +952,14 @@ public sealed class DataManagementService(
             if (string.IsNullOrWhiteSpace(job.ExternalId) || string.IsNullOrWhiteSpace(job.Title))
                 continue;
 
-            var id = job.Id == Guid.Empty ? Guid.NewGuid() : job.Id;
+            var id = MapImportId(job.Id, foreignIds, idMap);
             var safeUrl = ValidationHelpers.IsSafeHttpUrl(job.Url) ? ValidationHelpers.SanitizeBounded(job.Url, 2048) : "";
             var safeCanonicalUrl = ValidationHelpers.IsSafeHttpUrl(job.CanonicalUrl) ? ValidationHelpers.SanitizeBounded(job.CanonicalUrl, 2048) : safeUrl;
 
             if (existingById.TryGetValue(id, out var target) || existingByExt.TryGetValue(job.ExternalId.Trim(), out target))
             {
+                if (job.Id != Guid.Empty && target.Id != job.Id)
+                    idMap[job.Id] = target.Id;
                 target.Source = ValidationHelpers.SanitizeBounded(job.Source, 60);
                 target.Company = ValidationHelpers.SanitizeBounded(job.Company, 300);
                 target.Title = ValidationHelpers.SanitizeBounded(job.Title, 500);
@@ -942,6 +1037,8 @@ public sealed class DataManagementService(
         List<TailoredResume> items,
         HashSet<Guid> knownJobIds,
         HashSet<Guid> knownResumeIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -949,14 +1046,17 @@ public sealed class DataManagementService(
 
         foreach (var item in items)
         {
-            if (item.Id == Guid.Empty || !knownJobIds.Contains(item.JobPostingId))
+            var mappedJobId = ResolveMappedId(item.JobPostingId, idMap) ?? Guid.Empty;
+            if (item.Id == Guid.Empty || !knownJobIds.Contains(mappedJobId))
                 continue;
 
-            var sourceResumeId = item.SourceResumeDocumentId is not null && knownResumeIds.Contains(item.SourceResumeDocumentId.Value)
-                ? item.SourceResumeDocumentId
+            var targetId = MapImportId(item.Id, foreignIds, idMap);
+            var mappedSourceResumeId = ResolveMappedId(item.SourceResumeDocumentId, idMap);
+            var sourceResumeId = mappedSourceResumeId is not null && knownResumeIds.Contains(mappedSourceResumeId.Value)
+                ? mappedSourceResumeId
                 : null;
 
-            if (existing.TryGetValue(item.Id, out var target))
+            if (existing.TryGetValue(targetId, out var target))
             {
                 target.SourceResumeDocumentId = sourceResumeId;
                 target.Title = ValidationHelpers.SanitizeBounded(item.Title, 300);
@@ -972,8 +1072,8 @@ public sealed class DataManagementService(
             {
                 target = new TailoredResume
                 {
-                    Id = item.Id,
-                    JobPostingId = item.JobPostingId,
+                    Id = targetId,
+                    JobPostingId = mappedJobId,
                     SourceResumeDocumentId = sourceResumeId,
                     Title = ValidationHelpers.SanitizeBounded(item.Title, 300),
                     TargetRole = ValidationHelpers.SanitizeBounded(item.TargetRole, 300),
@@ -1000,6 +1100,8 @@ public sealed class DataManagementService(
         HashSet<Guid> knownJobIds,
         HashSet<Guid> knownResumeIds,
         HashSet<Guid> knownTailoredIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -1008,23 +1110,28 @@ public sealed class DataManagementService(
 
         foreach (var app in apps)
         {
-            if (!knownJobIds.Contains(app.JobPostingId))
+            var mappedJobId = ResolveMappedId(app.JobPostingId, idMap) ?? Guid.Empty;
+            if (!knownJobIds.Contains(mappedJobId))
                 continue;
 
             var normalizedStatus = ApplicationStages.Normalize(app.Status) ?? ApplicationStages.Preparing;
             if (!ValidationHelpers.IsValidOptionalEmail(app.RecruiterEmail))
                 throw new ArgumentException("Imported application contains an invalid RecruiterEmail.");
 
-            var resumeId = app.ResumeDocumentId is not null && knownResumeIds.Contains(app.ResumeDocumentId.Value)
-                ? app.ResumeDocumentId
+            var mappedResumeId = ResolveMappedId(app.ResumeDocumentId, idMap);
+            var resumeId = mappedResumeId is not null && knownResumeIds.Contains(mappedResumeId.Value)
+                ? mappedResumeId
                 : null;
-            var tailoredId = app.TailoredResumeId is not null && knownTailoredIds.Contains(app.TailoredResumeId.Value)
-                ? app.TailoredResumeId
+            var mappedTailoredId = ResolveMappedId(app.TailoredResumeId, idMap);
+            var tailoredId = mappedTailoredId is not null && knownTailoredIds.Contains(mappedTailoredId.Value)
+                ? mappedTailoredId
                 : null;
-            var id = app.Id == Guid.Empty ? Guid.NewGuid() : app.Id;
+            var id = MapImportId(app.Id, foreignIds, idMap);
 
-            if (existingById.TryGetValue(id, out var target) || existingByJob.TryGetValue(app.JobPostingId, out target))
+            if (existingById.TryGetValue(id, out var target) || existingByJob.TryGetValue(mappedJobId, out target))
             {
+                if (app.Id != Guid.Empty && target.Id != app.Id)
+                    idMap[app.Id] = target.Id;
                 target.ResumeDocumentId = resumeId;
                 target.TailoredResumeId = tailoredId;
                 target.Status = normalizedStatus;
@@ -1048,7 +1155,7 @@ public sealed class DataManagementService(
                 target = new JobApplication
                 {
                     Id = id,
-                    JobPostingId = app.JobPostingId,
+                    JobPostingId = mappedJobId,
                     ResumeDocumentId = resumeId,
                     TailoredResumeId = tailoredId,
                     Status = normalizedStatus,
@@ -1082,6 +1189,8 @@ public sealed class DataManagementService(
     private async Task<int> UpsertApplicationEventsAsync(
         List<ApplicationEvent> events,
         HashSet<Guid> knownAppIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -1089,20 +1198,25 @@ public sealed class DataManagementService(
 
         foreach (var ev in events)
         {
-            if (ev.Id == Guid.Empty || !knownAppIds.Contains(ev.JobApplicationId) || existingIds.Contains(ev.Id))
+            var mappedAppId = ResolveMappedId(ev.JobApplicationId, idMap) ?? Guid.Empty;
+            if (ev.Id == Guid.Empty || !knownAppIds.Contains(mappedAppId))
+                continue;
+
+            var targetId = MapImportId(ev.Id, foreignIds, idMap);
+            if (existingIds.Contains(targetId))
                 continue;
 
             db.ApplicationEvents.Add(new ApplicationEvent
             {
-                Id = ev.Id,
-                JobApplicationId = ev.JobApplicationId,
+                Id = targetId,
+                JobApplicationId = mappedAppId,
                 EventType = ValidationHelpers.SanitizeBounded(ev.EventType, 60),
                 FromStage = ValidationHelpers.SanitizeOptionalBounded(ev.FromStage, 50),
                 ToStage = ValidationHelpers.SanitizeOptionalBounded(ev.ToStage, 50),
                 Summary = ValidationHelpers.SanitizeBounded(ev.Summary, 1000),
                 CreatedAtUtc = ev.CreatedAtUtc == default ? DateTime.UtcNow : ApplicationService.EnsureUtc(ev.CreatedAtUtc)
             });
-            existingIds.Add(ev.Id);
+            existingIds.Add(targetId);
             count++;
         }
 
@@ -1112,6 +1226,8 @@ public sealed class DataManagementService(
     private async Task<int> UpsertFollowUpTasksAsync(
         List<FollowUpTask> tasks,
         HashSet<Guid> knownAppIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -1119,10 +1235,12 @@ public sealed class DataManagementService(
 
         foreach (var task in tasks)
         {
-            if (task.Id == Guid.Empty || !knownAppIds.Contains(task.JobApplicationId))
+            var mappedAppId = ResolveMappedId(task.JobApplicationId, idMap) ?? Guid.Empty;
+            if (task.Id == Guid.Empty || !knownAppIds.Contains(mappedAppId))
                 continue;
 
-            if (existing.TryGetValue(task.Id, out var target))
+            var targetId = MapImportId(task.Id, foreignIds, idMap);
+            if (existing.TryGetValue(targetId, out var target))
             {
                 target.Title = ValidationHelpers.SanitizeBounded(task.Title, 300);
                 target.DueAtUtc = ApplicationService.EnsureUtc(task.DueAtUtc);
@@ -1134,8 +1252,8 @@ public sealed class DataManagementService(
             {
                 target = new FollowUpTask
                 {
-                    Id = task.Id,
-                    JobApplicationId = task.JobApplicationId,
+                    Id = targetId,
+                    JobApplicationId = mappedAppId,
                     Title = ValidationHelpers.SanitizeBounded(task.Title, 300),
                     DueAtUtc = ApplicationService.EnsureUtc(task.DueAtUtc),
                     IsCompleted = task.IsCompleted,
@@ -1157,6 +1275,8 @@ public sealed class DataManagementService(
         List<InterviewPrepItem> items,
         HashSet<Guid> knownAppIds,
         HashSet<Guid> knownJobIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -1167,14 +1287,17 @@ public sealed class DataManagementService(
             if (item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Question))
                 continue;
 
-            var appId = item.JobApplicationId is not null && knownAppIds.Contains(item.JobApplicationId.Value)
-                ? item.JobApplicationId
+            var targetId = MapImportId(item.Id, foreignIds, idMap);
+            var mappedAppId = ResolveMappedId(item.JobApplicationId, idMap);
+            var appId = mappedAppId is not null && knownAppIds.Contains(mappedAppId.Value)
+                ? mappedAppId
                 : null;
-            var jobId = item.JobPostingId is not null && knownJobIds.Contains(item.JobPostingId.Value)
-                ? item.JobPostingId
+            var mappedJobId = ResolveMappedId(item.JobPostingId, idMap);
+            var jobId = mappedJobId is not null && knownJobIds.Contains(mappedJobId.Value)
+                ? mappedJobId
                 : null;
 
-            if (existing.TryGetValue(item.Id, out var target))
+            if (existing.TryGetValue(targetId, out var target))
             {
                 target.JobApplicationId = appId;
                 target.JobPostingId = jobId;
@@ -1192,7 +1315,7 @@ public sealed class DataManagementService(
             {
                 target = new InterviewPrepItem
                 {
-                    Id = item.Id,
+                    Id = targetId,
                     JobApplicationId = appId,
                     JobPostingId = jobId,
                     Category = ValidationHelpers.SanitizeBounded(string.IsNullOrWhiteSpace(item.Category) ? "Technical" : item.Category, 50),
@@ -1219,6 +1342,8 @@ public sealed class DataManagementService(
     private async Task<int> UpsertCandidateSuggestionsAsync(
         List<CandidateSuggestion> suggestions,
         HashSet<Guid> knownResumeIds,
+        HashSet<Guid> foreignIds,
+        Dictionary<Guid, Guid> idMap,
         CancellationToken ct)
     {
         var count = 0;
@@ -1229,11 +1354,13 @@ public sealed class DataManagementService(
             if (item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.FieldName))
                 continue;
 
-            var resumeId = item.ResumeDocumentId is not null && knownResumeIds.Contains(item.ResumeDocumentId.Value)
-                ? item.ResumeDocumentId
+            var targetId = MapImportId(item.Id, foreignIds, idMap);
+            var mappedResumeId = ResolveMappedId(item.ResumeDocumentId, idMap);
+            var resumeId = mappedResumeId is not null && knownResumeIds.Contains(mappedResumeId.Value)
+                ? mappedResumeId
                 : null;
 
-            if (existing.TryGetValue(item.Id, out var target))
+            if (existing.TryGetValue(targetId, out var target))
             {
                 target.ResumeDocumentId = resumeId;
                 target.FieldName = ValidationHelpers.SanitizeBounded(item.FieldName, 100);
@@ -1247,7 +1374,7 @@ public sealed class DataManagementService(
             {
                 target = new CandidateSuggestion
                 {
-                    Id = item.Id,
+                    Id = targetId,
                     ResumeDocumentId = resumeId,
                     FieldName = ValidationHelpers.SanitizeBounded(item.FieldName, 100),
                     SuggestedValueJson = string.IsNullOrWhiteSpace(item.SuggestedValueJson) ? "null" : item.SuggestedValueJson,

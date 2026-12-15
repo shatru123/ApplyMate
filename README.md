@@ -99,7 +99,7 @@ ApplyMate/
 | `APPLYMATE_API_KEY` | _(empty)_ | Legacy local extension key. Authenticated multi-candidate workspaces should generate their own key from **Settings → Workspace Security**. |
 | `APPLYMATE_EXTENSION_ID` | _(empty)_ | Exact 32-character Chrome extension ID allowed by API CORS |
 | `APPLYMATE_WEB_ORIGIN` | _(empty)_ | Optional exact web origin for a non-default local dashboard port |
-| `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5080` / `3000` | Host ports; use `5081` / `3001` for the disposable E2E stack |
+| `APPLYMATE_POSTGRES_PORT` / `APPLYMATE_API_PORT` / `APPLYMATE_WEB_PORT` | `5433` / `5080` / `3000` | Host ports; use `5434` / `5081` / `3001` for the disposable E2E stack |
 | `APPLYMATE_PUBLIC_API_URL` | `http://localhost:5080` | API URL embedded in the dashboard; use `http://127.0.0.1:5081` for isolated E2E |
 
 ---
@@ -184,12 +184,12 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 - **End-to-End Playwright Suite (destructive; use a separate disposable Compose project)**:
   ```bash
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
-  APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_POSTGRES_PORT=5434 APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
   APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e down -v --remove-orphans
   APPLYMATE_API_KEY="" APPLYMATE_EXTENSION_ID="" \
-  APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
+  APPLYMATE_POSTGRES_PORT=5434 APPLYMATE_API_PORT=5081 APPLYMATE_WEB_PORT=3001 \
   APPLYMATE_PUBLIC_API_URL=http://127.0.0.1:5081 \
   APPLYMATE_WEB_ORIGIN=http://127.0.0.1:3001 \
   docker compose -p applymate-e2e up -d --build
@@ -233,7 +233,8 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 ## Known Limitations & Security Considerations
 
 - **Scanned/Image-Only PDFs**: OCR is not enabled; upload text-based PDFs or DOCX files.
-- **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs.
+- **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs. Use `GET /api/v1/jobs/providers` (or the Discover Jobs badges) to inspect live provider readiness.
+- **Account Lifecycle & Deletion**: Authenticated candidates can update passwords (`POST /api/v1/auth/password`) or permanently delete their account and workspace (`POST /api/v1/auth/delete` with current password and `DELETE MY ACCOUNT`).
 - **Authentication Deployment Mode**: Compose defaults to the legacy local workspace for backward compatibility. Set `APPLYMATE_REQUIRE_AUTHENTICATION=true` and configure `APPLYMATE_WEB_ORIGIN` for shared or internet-facing deployments. Put the API and dashboard behind HTTPS, use strong database credentials, and restrict CORS to the exact dashboard and extension origins.
 - **Account Verification Scope**: Candidate accounts use password hashing and isolated workspaces, but this release does not include email ownership verification, password reset, MFA, or employer KYC. Add those controls before positioning the service as a regulated identity-verification product.
 - **Scheduled Discovery**: Periodic discovery runs inside the API process. Use one API replica unless a distributed scheduler/lease is added; multiple replicas may run duplicate sync cycles.

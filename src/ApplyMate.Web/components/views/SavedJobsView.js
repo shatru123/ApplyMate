@@ -178,6 +178,10 @@ export default function SavedJobsView({
                     <div className="item-title-row">
                       <h3>{job.title}</h3>
                       <span className="badge badge-brand">{job.source}</span>
+                      <span className="badge badge-muted">{job.sourceType || "Unclassified source"}</span>
+                      <span className={`badge ${job.sourceVerificationStatus === "ATS_PROVIDER_DOMAIN_MATCH" ? "badge-success" : "badge-warning"}`}>
+                        {job.sourceVerificationStatus || "UNCLASSIFIED_SOURCE"}
+                      </span>
                       {job.workMode && (
                         <span className="badge badge-muted">{job.workMode}</span>
                       )}
@@ -186,6 +190,7 @@ export default function SavedJobsView({
                       {job.company} · {job.location || "Location unlisted"}
                       {job.savedAtUtc ? ` · Saved ${formatDateTime(job.savedAtUtc)}` : ""}
                     </p>
+                    {job.sourceTrustNote && <p className="subtle small-text">{job.sourceTrustNote}</p>}
                     {job.url && (
                       <a
                         href={job.url}

@@ -125,6 +125,64 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         return account;
     }
 
+    public async Task<int> DeleteAccountAsync(
+        Guid userId,
+        DeleteAccountRequest request,
+        DataManagementService dataManagement,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrEmpty(request.CurrentPassword))
+            throw new ArgumentException("Enter your current password to confirm account deletion.");
+        if (!string.Equals(request.ConfirmationPhrase, "DELETE MY ACCOUNT", StringComparison.Ordinal))
+            throw new ArgumentException("Type DELETE MY ACCOUNT exactly to permanently delete your account.");
+
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+
+        if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
+            throw new InvalidCurrentPasswordException();
+
+        var workspaceId = account.WorkspaceId;
+        workspaceContext.UseWorkspace(workspaceId);
+
+        async Task<int> ExecuteDeleteAsync()
+        {
+            var deletedFiles = await dataManagement.PurgeCurrentWorkspaceInternalAsync(
+                resumeStorageRoot: null,
+                reseedDefaults: false,
+                ct);
+
+            var trackedAccount = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct);
+            if (trackedAccount is not null)
+                db.UserAccounts.Remove(trackedAccount);
+
+            var hasRemainingUsers = await db.UserAccounts
+                .AnyAsync(x => x.WorkspaceId == workspaceId && x.Id != userId, ct);
+            if (!hasRemainingUsers)
+            {
+                var workspace = await db.Workspaces.FirstOrDefaultAsync(x => x.Id == workspaceId, ct);
+                if (workspace is not null)
+                    db.Workspaces.Remove(workspace);
+            }
+
+            await db.SaveChangesAsync(ct);
+            return deletedFiles;
+        }
+
+        if (!db.Database.IsRelational())
+            return await ExecuteDeleteAsync();
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var files = await ExecuteDeleteAsync();
+            await transaction.CommitAsync(ct);
+            return files;
+        });
+    }
+
     public static string GetAuthVersion(string passwordHash) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? ""))).ToLowerInvariant();
 

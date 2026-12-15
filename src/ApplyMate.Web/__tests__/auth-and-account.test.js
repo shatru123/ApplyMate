@@ -1,0 +1,168 @@
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import AuthGate from "../components/AuthGate";
+import SettingsView from "../components/views/SettingsView";
+import DiscoverView from "../components/views/DiscoverView";
+import { SAMPLE_RESUMES, createJsonResponse, setupDefaultFetchMock } from "./testMocks";
+
+describe("AuthGate, Account Management & Discovery Provider Status", () => {
+  it("validates confirm password on registration and opens authenticated workspace", async () => {
+    const fetchMock = setupDefaultFetchMock((url, method, options) => {
+      if (url === "/api/v1/auth/status" && method === "GET") {
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true });
+      }
+      if (url === "/api/v1/auth/me" && method === "GET") {
+        return createJsonResponse({ authenticated: false });
+      }
+      if (url === "/api/v1/auth/register" && method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        return createJsonResponse(
+          {
+            userId: "user-123",
+            workspaceId: "ws-123",
+            email: body.email,
+            fullName: body.fullName,
+            createdAtUtc: "2026-12-15T10:00:00Z"
+          },
+          201
+        );
+      }
+      return undefined;
+    });
+
+    render(<AuthGate />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-gate")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("auth-fullname-input"), {
+      target: { value: "Ada Lovelace" }
+    });
+    fireEvent.change(screen.getByTestId("auth-email-input"), {
+      target: { value: "ada@example.com" }
+    });
+    fireEvent.change(screen.getByTestId("auth-password-input"), {
+      target: { value: "Strong-Password-2026!" }
+    });
+    fireEvent.change(screen.getByTestId("auth-confirm-password-input"), {
+      target: { value: "Different-Password-2026!" }
+    });
+    fireEvent.click(screen.getByTestId("auth-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-error")).toHaveTextContent(/do not match/i);
+    });
+
+    fireEvent.change(screen.getByTestId("auth-confirm-password-input"), {
+      target: { value: "Strong-Password-2026!" }
+    });
+    fireEvent.click(screen.getByTestId("auth-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sign-out-btn")).toBeInTheDocument();
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, o]) => String(u).endsWith("/api/v1/auth/register") && o?.method === "POST"
+        )
+      ).toBe(true);
+    });
+  });
+
+  it("renders signed-in account info and permanently deletes account with confirmation", async () => {
+    const fetchMock = setupDefaultFetchMock((url, method) => {
+      if (url === "/api/v1/auth/delete" && method === "POST") {
+        return createJsonResponse({}, 204);
+      }
+      return undefined;
+    });
+    const notify = vi.fn();
+
+    render(
+      <SettingsView
+        account={{
+          userId: "user-123",
+          workspaceId: "ws-123",
+          email: "ada@example.com",
+          fullName: "Ada Lovelace"
+        }}
+        authenticationRequired={true}
+        onSettingsUpdated={vi.fn()}
+        onWorkspaceReset={vi.fn()}
+        onAuthKeyChanged={vi.fn()}
+        notify={notify}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("signed-in-account-box")).toHaveTextContent("ada@example.com");
+      expect(screen.getByTestId("delete-account-section")).toBeInTheDocument();
+    });
+
+    const deleteBtn = screen.getByTestId("delete-account-btn");
+    expect(deleteBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("delete-account-password"), {
+      target: { value: "Strong-Password-2026!" }
+    });
+    fireEvent.change(screen.getByTestId("delete-account-phrase"), {
+      target: { value: "DELETE MY ACCOUNT" }
+    });
+    expect(deleteBtn).toBeEnabled();
+
+    fireEvent.click(deleteBtn);
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, o]) => String(u).endsWith("/api/v1/auth/delete") && o?.method === "POST"
+        )
+      ).toBe(true);
+    });
+  });
+
+  it("displays India provider readiness badges and automatic discovery interval", async () => {
+    setupDefaultFetchMock((url, method) => {
+      if (url === "/api/v1/jobs/providers" && method === "GET") {
+        return createJsonResponse({
+          automaticDiscoveryEnabled: true,
+          intervalMinutes: 180,
+          providers: [
+            { key: "adzuna", label: "Adzuna", configured: true },
+            { key: "jooble", label: "Jooble", configured: false }
+          ]
+        });
+      }
+      return undefined;
+    });
+
+    render(
+      <DiscoverView
+        resumes={SAMPLE_RESUMES}
+        onJobsChanged={vi.fn()}
+        onApplicationsChanged={vi.fn()}
+        onNavigate={vi.fn()}
+        notify={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("provider-readiness-note")).toHaveTextContent(/every 180 min/i);
+      expect(screen.getByText("Configured")).toBeInTheDocument();
+      expect(screen.getByText("Needs API key")).toBeInTheDocument();
+    });
+  });
+
+  it("includes cookie credentials on headered requests and file downloads", async () => {
+    const fetchMock = setupDefaultFetchMock();
+    const api = await import("../lib/api");
+
+    await api.getJobs({ query: "backend" });
+    await api.exportWorkspaceBackup();
+
+    const jobsCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/api/v1/jobs?"));
+    const exportCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/api/v1/data/export"));
+    expect(jobsCall?.[1]?.credentials).toBe("include");
+    expect(exportCall?.[1]?.credentials).toBe("include");
+  });
+});

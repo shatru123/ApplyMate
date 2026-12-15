@@ -172,6 +172,7 @@ export async function apiFetchWithHeaders(path, options = {}) {
   const headers = buildAuthHeaders(options.headers || {});
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: "include",
     headers
   });
 
@@ -201,6 +202,7 @@ export async function downloadFile(path, fallbackFilename = "download") {
   const headers = buildAuthHeaders();
   const response = await fetch(`${API_BASE}${path}`, {
     method: "GET",
+    credentials: "include",
     headers
   });
 
@@ -238,6 +240,10 @@ export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
 export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
 export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
 export const changePassword = (payload) => apiFetch("/api/v1/auth/password/change", {
+  method: "POST",
+  body: JSON.stringify(payload)
+});
+export const deleteAccount = (payload) => apiFetch("/api/v1/auth/delete", {
   method: "POST",
   body: JSON.stringify(payload)
 });
@@ -312,6 +318,7 @@ export const exportTailoredResume = (id, format = "pdf", fallbackName = `tailore
   downloadFile(`/api/v1/resumes/tailored/${id}/export${buildQueryString({ format })}`, fallbackName);
 
 // Jobs & Discovery
+export const getJobProviders = () => apiFetch("/api/v1/jobs/providers");
 export const getJobSources = () => apiFetch("/api/v1/jobs/sources");
 export const createJobSource = (payload) =>
   apiFetch("/api/v1/jobs/sources", {

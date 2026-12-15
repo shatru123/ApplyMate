@@ -133,7 +133,11 @@ function NavIcon({ id }) {
   }
 }
 
-export default function WorkspaceShell({ initialView = "dashboard", account = null }) {
+export default function WorkspaceShell({
+  initialView = "dashboard",
+  account = null,
+  authenticationRequired = false
+}) {
   const [activeView, setActiveView] = useState(initialView);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -400,8 +404,10 @@ export default function WorkspaceShell({ initialView = "dashboard", account = nu
               </h2>
               <p className="subtle small-text">
                 {profile?.fullName
-                  ? `Workspace: ${profile.fullName}`
-                  : "Local-first job search & assisted application workspace"}
+                  ? `Workspace: ${profile.fullName}${account?.email ? ` (${account.email})` : ""}`
+                  : account?.email
+                    ? `Signed in: ${account.email}`
+                    : "Local-first job search & assisted application workspace"}
               </p>
             </div>
           </div>
@@ -557,6 +563,8 @@ export default function WorkspaceShell({ initialView = "dashboard", account = nu
 
           {activeView === "settings" && (
             <SettingsView
+              account={account}
+              authenticationRequired={authenticationRequired}
               onSettingsUpdated={(s) => setSettings(s)}
               onWorkspaceReset={() => refreshAll(false)}
               onAuthKeyChanged={() => refreshAll(false)}

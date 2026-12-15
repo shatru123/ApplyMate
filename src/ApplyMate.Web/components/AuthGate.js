@@ -17,6 +17,7 @@ export default function AuthGate() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -50,6 +51,10 @@ export default function AuthGate() {
   const submit = async (event) => {
     event.preventDefault();
     setError("");
+    if (mode === "register" && password !== confirmPassword) {
+      setError("Password and confirmation do not match.");
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = mode === "register"
@@ -84,11 +89,17 @@ export default function AuthGate() {
   }
 
   if (!authenticationRequired || account) {
-    return <WorkspaceShell key={account?.workspaceId || "local-workspace"} account={account} />;
+    return (
+      <WorkspaceShell
+        key={account?.workspaceId || "local-workspace"}
+        account={account}
+        authenticationRequired={authenticationRequired}
+      />
+    );
   }
 
   return (
-    <main className="auth-page">
+    <main className="auth-page" data-testid="auth-gate">
       <section className="panel auth-panel" aria-labelledby="auth-heading">
         <div className="auth-brand">
           <span className="auth-mark">AM</span>
@@ -107,26 +118,32 @@ export default function AuthGate() {
           {mode === "register" && (
             <label className="field">
               Full name
-              <input className="control" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" required maxLength={200} />
+              <input className="control" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" required maxLength={200} data-testid="auth-fullname-input" />
             </label>
           )}
           <label className="field">
             Email address
-            <input className="control" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} />
+            <input className="control" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} data-testid="auth-email-input" />
           </label>
           <label className="field">
             Password
-            <input className="control" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={mode === "register" ? 12 : 1} maxLength={256} />
+            <input className="control" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={mode === "register" ? 12 : 1} maxLength={256} data-testid="auth-password-input" />
             {mode === "register" && <span className="hint">Use at least 12 characters.</span>}
           </label>
-          {error && <p className="error-text" role="alert">{error}</p>}
-          <button className="btn" type="submit" disabled={submitting}>
+          {mode === "register" && (
+            <label className="field">
+              Confirm password
+              <input className="control" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required minLength={12} maxLength={256} data-testid="auth-confirm-password-input" />
+            </label>
+          )}
+          {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
+          <button className="btn" type="submit" disabled={submitting} data-testid="auth-submit-btn">
             {submitting ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}
           </button>
         </form>
         <p className="auth-switch">
           {mode === "register" ? "Already have an account?" : "New to ApplyMate?"}{" "}
-          <button className="link-button" type="button" onClick={() => { setError(""); setMode(mode === "register" ? "login" : "register"); }}>
+          <button className="link-button" type="button" onClick={() => { setError(""); setConfirmPassword(""); setMode(mode === "register" ? "login" : "register"); }} data-testid="auth-mode-switch">
             {mode === "register" ? "Sign in" : "Create an account"}
           </button>
         </p>

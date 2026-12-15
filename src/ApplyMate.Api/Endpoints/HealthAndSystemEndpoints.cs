@@ -69,20 +69,49 @@ public static class HealthAndSystemEndpoints
             IHostEnvironment environment,
             GeminiApiClient gemini) =>
         {
-            var authEnabled = !string.IsNullOrWhiteSpace(WorkspaceAuthMiddleware.GetConfiguredWorkspaceKey(configuration));
+            var authKeyEnabled = !string.IsNullOrWhiteSpace(WorkspaceAuthMiddleware.GetConfiguredWorkspaceKey(configuration));
+            var authenticationRequired = configuration.GetValue<bool?>("Security:RequireAuthentication")
+                ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
+            var configuredExtensionId = configuration["APPLYMATE_EXTENSION_ID"]?.Trim();
+            var configuredWebOrigin = configuration["APPLYMATE_WEB_ORIGIN"]?.Trim();
+            var autoDiscoveryEnabled = configuration.GetValue<bool?>("JOB_DISCOVERY_ENABLED")
+                ?? !environment.IsEnvironment("Testing");
+            var intervalMinutes = Math.Clamp(configuration.GetValue<int?>("JOB_DISCOVERY_INTERVAL_MINUTES") ?? 360, 15, 1440);
+            var adzunaConfigured = !string.IsNullOrWhiteSpace(configuration["ADZUNA_APP_ID"]) &&
+                                   !string.IsNullOrWhiteSpace(configuration["ADZUNA_APP_KEY"]);
+            var joobleConfigured = !string.IsNullOrWhiteSpace(configuration["JOOBLE_API_KEY"]);
+
+            var origins = new List<string>
+            {
+                "http://localhost:3000",
+                "http://127.0.0.1:3000"
+            };
+            if (!string.IsNullOrWhiteSpace(configuredWebOrigin) &&
+                !origins.Contains(configuredWebOrigin, StringComparer.OrdinalIgnoreCase))
+            {
+                origins.Add(configuredWebOrigin);
+            }
+            if (!string.IsNullOrWhiteSpace(configuredExtensionId))
+                origins.Add($"chrome-extension://{configuredExtensionId}");
+
             return Results.Ok(new
             {
                 localOnlyMode = true,
                 environment = environment.EnvironmentName,
-                workspaceAuthEnabled = authEnabled,
+                authenticationRequired,
+                workspaceAuthEnabled = authKeyEnabled || authenticationRequired,
+                extensionCorsConfigured = !string.IsNullOrWhiteSpace(configuredExtensionId),
+                configuredWebOrigin = string.IsNullOrWhiteSpace(configuredWebOrigin) ? null : configuredWebOrigin,
                 authHeaderName = "X-ApplyMate-Key",
                 gemini = gemini.GetHealthConfigurationSnapshot(),
-                corsAllowedOrigins = new[]
+                jobDiscovery = new
                 {
-                    "http://localhost:3000",
-                    "http://127.0.0.1:3000",
-                    "chrome-extension://*"
+                    automaticEnabled = autoDiscoveryEnabled,
+                    intervalMinutes,
+                    adzunaConfigured,
+                    joobleConfigured
                 },
+                corsAllowedOrigins = origins,
                 securityHeaders = new[]
                 {
                     "X-Content-Type-Options: nosniff",

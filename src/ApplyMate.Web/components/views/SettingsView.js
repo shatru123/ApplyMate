@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   changePassword,
   createExtensionApiKey,
+  deleteAccount,
   exportWorkspaceBackup,
   formatDateTime,
   getSecurityInfo,
@@ -18,6 +19,8 @@ import {
 import { ConfirmModal, ErrorBanner, LoadingState } from "../ToastAndModal";
 
 export default function SettingsView({
+  account = null,
+  authenticationRequired = false,
   onSettingsUpdated,
   onWorkspaceReset,
   onAuthKeyChanged,
@@ -61,6 +64,10 @@ export default function SettingsView({
 
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
+  const [deleteAccountPhrase, setDeleteAccountPhrase] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const loadSettingsAndSecurity = useCallback(async () => {
     setLoading(true);
@@ -278,6 +285,31 @@ export default function SettingsView({
     }
   };
 
+  const handleDeleteAccount = async (e) => {
+    e.preventDefault();
+    if (!deleteAccountPassword) {
+      notify("error", "Enter your current password to delete your account.");
+      return;
+    }
+    if (deleteAccountPhrase !== "DELETE MY ACCOUNT") {
+      notify("error", "Type DELETE MY ACCOUNT exactly to confirm deletion.");
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      await deleteAccount({
+        currentPassword: deleteAccountPassword,
+        confirmationPhrase: deleteAccountPhrase
+      });
+      notify("success", "Account and workspace permanently deleted.");
+      if (typeof window !== "undefined") window.location.assign("/");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   if (loading && !settings) {
     return <LoadingState message="Loading workspace settings…" />;
   }
@@ -476,6 +508,18 @@ export default function SettingsView({
         {/* Workspace Security */}
         <section className="panel" aria-labelledby="security-heading">
           <h2 id="security-heading">Workspace Security & API Key</h2>
+          {account ? (
+            <div className="info-box" data-testid="signed-in-account-box">
+              <strong>Signed-in Account:</strong> {account.email}
+              <div className="subtle small-text">Workspace ID: {account.workspaceId}</div>
+            </div>
+          ) : (
+            <p className="hint">
+              {authenticationRequired
+                ? "Sign in with your candidate account to manage Chrome extension keys and passwords."
+                : "Running in local compatibility mode (APPLYMATE_REQUIRE_AUTHENTICATION=false). Extension key generation and password management become active when account authentication is enabled."}
+            </p>
+          )}
           <p className="hint">
             Your candidate account is isolated from other workspaces. Generate a workspace-scoped key when connecting the Chrome extension; only a hash is stored by the API.
           </p>
@@ -592,11 +636,65 @@ export default function SettingsView({
             </form>
           </div>
 
+          {account && (
+            <>
+              <div className="divider" />
+              <div className="view-stack-sm" data-testid="delete-account-section">
+                <h3 className="danger-text">Delete Candidate Account &amp; Workspace</h3>
+                <p className="hint">
+                  Permanently deletes your login account, candidate profile, uploaded resumes, tailored exports, discovered jobs, applications, and interview prep data.
+                </p>
+                <form className="view-stack-sm" onSubmit={handleDeleteAccount}>
+                  <label className="field">
+                    Current password
+                    <input
+                      className="control"
+                      type="password"
+                      autoComplete="current-password"
+                      value={deleteAccountPassword}
+                      onChange={(e) => setDeleteAccountPassword(e.target.value)}
+                      required
+                      maxLength={256}
+                      data-testid="delete-account-password"
+                    />
+                  </label>
+                  <label className="field">
+                    Type DELETE MY ACCOUNT to confirm
+                    <input
+                      className="control"
+                      value={deleteAccountPhrase}
+                      onChange={(e) => setDeleteAccountPhrase(e.target.value)}
+                      placeholder="DELETE MY ACCOUNT"
+                      required
+                      data-testid="delete-account-phrase"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="btn danger"
+                    disabled={
+                      deletingAccount ||
+                      !deleteAccountPassword ||
+                      deleteAccountPhrase !== "DELETE MY ACCOUNT"
+                    }
+                    data-testid="delete-account-btn"
+                  >
+                    {deletingAccount ? "Deleting Account…" : "Permanently Delete Account"}
+                  </button>
+                </form>
+              </div>
+            </>
+          )}
+
           {securityInfo && (
             <div className="info-box" style={{ marginTop: 16 }}>
               <strong>Backend Security Snapshot</strong>
               <ul className="compact-bullets">
                 <li>Local-only mode: {String(securityInfo.localOnlyMode)}</li>
+                <li>
+                  Account Auth Required:{" "}
+                  <strong>{String(securityInfo.authenticationRequired ?? false)}</strong>
+                </li>
                 <li>
                   Workspace Auth Enabled:{" "}
                   <strong>{String(securityInfo.workspaceAuthEnabled)}</strong>
@@ -606,6 +704,11 @@ export default function SettingsView({
                   <strong>{String(securityInfo.gemini?.configured)}</strong> (
                   {securityInfo.gemini?.model || "—"})
                 </li>
+                {securityInfo.jobDiscovery && (
+                  <li>
+                    India Feeds &amp; Auto Sync: Adzuna={String(securityInfo.jobDiscovery.adzunaConfigured)} · Jooble={String(securityInfo.jobDiscovery.joobleConfigured)} · Auto={String(securityInfo.jobDiscovery.automaticEnabled)} ({securityInfo.jobDiscovery.intervalMinutes}m)
+                  </li>
+                )}
                 <li>Environment: {securityInfo.environment}</li>
               </ul>
             </div>

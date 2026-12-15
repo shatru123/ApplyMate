@@ -99,6 +99,33 @@ public static class AuthEndpoints
             return Results.NoContent();
         }).AllowAnonymous();
 
+        group.MapPost("/delete", async (
+            DeleteAccountRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            DataManagementService dataManagement,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+
+            try
+            {
+                await accounts.DeleteAccountAsync(userId, request, dataManagement, ct);
+                await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return Results.NoContent();
+            }
+            catch (InvalidCurrentPasswordException)
+            {
+                return Results.BadRequest(new { error = "Current password is incorrect.", code = "CURRENT_PASSWORD_INVALID" });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+        });
+
         group.MapGet("/me", async (
             ClaimsPrincipal principal,
             AccountService accounts,

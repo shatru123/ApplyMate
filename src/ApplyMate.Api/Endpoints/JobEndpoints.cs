@@ -8,6 +8,32 @@ public static class JobEndpoints
     {
         var group = app.MapGroup("/api/v1/jobs").WithTags("Jobs");
 
+        group.MapGet("/providers", (IConfiguration configuration, IHostEnvironment environment) =>
+        {
+            var autoEnabled = configuration.GetValue<bool?>("JOB_DISCOVERY_ENABLED")
+                ?? !environment.IsEnvironment("Testing");
+            var intervalMinutes = Math.Clamp(configuration.GetValue<int?>("JOB_DISCOVERY_INTERVAL_MINUTES") ?? 360, 15, 1440);
+            var adzunaConfigured = !string.IsNullOrWhiteSpace(configuration["ADZUNA_APP_ID"]) &&
+                                   !string.IsNullOrWhiteSpace(configuration["ADZUNA_APP_KEY"]);
+            var joobleConfigured = !string.IsNullOrWhiteSpace(configuration["JOOBLE_API_KEY"]);
+
+            return Results.Ok(new
+            {
+                automaticDiscoveryEnabled = autoEnabled,
+                intervalMinutes,
+                providers = new object[]
+                {
+                    new { key = "greenhouse", label = "Greenhouse", requiresSlug = true, configured = true, trustCategory = "Official ATS Board", hint = "Public company job board JSON API" },
+                    new { key = "lever", label = "Lever", requiresSlug = true, configured = true, trustCategory = "Official ATS Board", hint = "Public company postings API" },
+                    new { key = "ashby", label = "Ashby", requiresSlug = true, configured = true, trustCategory = "Official ATS Board", hint = "Public Ashby job board API" },
+                    new { key = "smartrecruiters", label = "SmartRecruiters", requiresSlug = true, configured = true, trustCategory = "Official ATS Board", hint = "Public SmartRecruiters postings API" },
+                    new { key = "remotive", label = "Remotive (Global Remote)", requiresSlug = false, configured = true, trustCategory = "Aggregator", hint = "Public remote job feed; verify employer origin manually" },
+                    new { key = "adzuna", label = "Adzuna (India-wide)", requiresSlug = false, configured = adzunaConfigured, trustCategory = "India Aggregator", hint = adzunaConfigured ? "Configured with server ADZUNA_APP_ID & ADZUNA_APP_KEY" : "Requires ADZUNA_APP_ID and ADZUNA_APP_KEY in server environment" },
+                    new { key = "jooble", label = "Jooble (India-wide)", requiresSlug = false, configured = joobleConfigured, trustCategory = "India Aggregator", hint = joobleConfigured ? "Configured with server JOOBLE_API_KEY" : "Requires JOOBLE_API_KEY in server environment" }
+                }
+            });
+        });
+
         group.MapGet("/sources", async (JobDiscoveryService discovery, CancellationToken ct) =>
             Results.Ok(await discovery.GetSourcesAsync(ct)));
 

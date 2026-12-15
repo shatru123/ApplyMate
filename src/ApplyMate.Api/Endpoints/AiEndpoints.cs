@@ -140,7 +140,7 @@ public static class AiEndpoints
             var profile = await db.CandidateProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == 1, ct)
-                ?? new CandidateProfile { Id = 1 };
+                ?? new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
 
             ResumeDocument? resume = null;
             if (req.ResumeDocumentId is not null)
@@ -223,7 +223,7 @@ public static class AiEndpoints
             var profile = await db.CandidateProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == 1, ct)
-                ?? new CandidateProfile { Id = 1 };
+                ?? new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
 
             var resume = await ResolveCandidateResumeAsync(db, application?.ResumeDocumentId, ct);
             var candidateContext = AiAssistantService.BuildCandidateFactContext(profile, resume);
@@ -290,7 +290,7 @@ public static class AiEndpoints
             var profile = await db.CandidateProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == 1, ct)
-                ?? new CandidateProfile { Id = 1 };
+                ?? new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
 
             var resume = await ResolveCandidateResumeAsync(db, application?.ResumeDocumentId, ct);
             var candidateContext = AiAssistantService.BuildCandidateFactContext(profile, resume);

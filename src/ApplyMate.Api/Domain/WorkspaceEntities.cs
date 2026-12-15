@@ -32,3 +32,4 @@ public sealed record LoginAccountRequest(string Email, string Password);
 public sealed record CurrentAccountResponse(Guid UserId, Guid WorkspaceId, string Email, string FullName, DateTime CreatedAtUtc);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public sealed record DeleteAccountRequest(string CurrentPassword, string ConfirmationPhrase);

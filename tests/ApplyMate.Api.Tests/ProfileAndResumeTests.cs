@@ -177,7 +177,7 @@ public sealed class ProfileAndResumeTests
 
             var deleteRes = await client.DeleteAsync($"/api/v1/resumes/{docxId}");
             Assert.Equal(HttpStatusCode.NoContent, deleteRes.StatusCode);
-            Assert.Single(Directory.GetFiles(tempRoot));
+            Assert.Single(Directory.GetFiles(tempRoot, "*", SearchOption.AllDirectories));
         }
         finally
         {
@@ -226,7 +226,7 @@ public sealed class ProfileAndResumeTests
             }
 
             // Failed uploads must not leave orphan files behind
-            Assert.Empty(Directory.GetFiles(tempRoot));
+            Assert.Empty(Directory.GetFiles(tempRoot, "*", SearchOption.AllDirectories));
         }
         finally
         {
@@ -456,7 +456,7 @@ public sealed class ProfileAndResumeTests
         return job;
     }
 
-    private static byte[] BuildSamplePdfBytes(params string[] lines)
+    internal static byte[] BuildSamplePdfBytes(params string[] lines)
     {
         var builder = new PdfDocumentBuilder();
         var page = builder.AddPage(UglyToad.PdfPig.Content.PageSize.Letter);

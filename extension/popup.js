@@ -146,8 +146,15 @@
       throw new Error(`ApplyMate API is unavailable at ${baseUrl}. Start Docker Compose or check Settings.`);
     }
 
-    if (profileResp.status === 401 || profileResp.status === 403) {
-      throw new Error("Workspace API key is missing or invalid (HTTP 401). Open Settings to set X-ApplyMate-Key.");
+    if (profileResp.status === 401 || profileResp.status === 403 || profileResp.status === 503) {
+      let msg = "Workspace API key is missing or invalid (HTTP 401). Open Settings to paste your Chrome Extension Key (from ApplyMate Settings -> Generate Chrome Extension Key) or APPLYMATE_API_KEY.";
+      try {
+        const errPayload = await profileResp.json();
+        if (errPayload?.error) msg = `${errPayload.error} Paste your key in extension Settings.`;
+      } catch {
+        // Keep helpful default message
+      }
+      throw new Error(msg);
     }
     if (!profileResp.ok) {
       throw new Error(`ApplyMate API returned HTTP ${profileResp.status} while loading your profile.`);

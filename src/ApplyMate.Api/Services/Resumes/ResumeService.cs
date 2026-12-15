@@ -112,9 +112,13 @@ public sealed class ResumeService
             throw new ArgumentException("Only PDF and DOCX files are supported.");
 
         var id = Guid.NewGuid();
+        var workspaceDir = ValidationHelpers.EnsureSafePathInsideRoot(
+            _resumeRoot,
+            Path.Combine(_resumeRoot, _db.CurrentWorkspaceId.ToString("N")));
+        Directory.CreateDirectory(workspaceDir);
         var storagePath = ValidationHelpers.EnsureSafePathInsideRoot(
             _resumeRoot,
-            Path.Combine(_resumeRoot, id + extension));
+            Path.Combine(workspaceDir, id + extension));
 
         string fileSha256;
         try
@@ -1114,7 +1118,7 @@ public sealed class ResumeService
         var profile = await _db.CandidateProfiles.FirstOrDefaultAsync(x => x.Id == 1, ct);
         if (profile is null)
         {
-            profile = new CandidateProfile { Id = 1, UpdatedAtUtc = DateTime.UtcNow };
+            profile = new CandidateProfile { Id = 1, WorkspaceId = _db.CurrentWorkspaceId, UpdatedAtUtc = DateTime.UtcNow };
             _db.CandidateProfiles.Add(profile);
         }
         return profile;

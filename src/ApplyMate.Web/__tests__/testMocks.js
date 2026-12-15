@@ -382,13 +382,29 @@ export function setupDefaultFetchMock(overrides = {}) {
         geminiConfigured: true
       });
     }
+    if (url === "/api/v1/auth/status") {
+      return createJsonResponse({
+        authenticationRequired: false,
+        registrationEnabled: true
+      });
+    }
+    if (url === "/api/v1/auth/me") {
+      return createJsonResponse({ authenticated: false });
+    }
     if (url.startsWith("/api/v1/system/security")) {
       return createJsonResponse({
         localOnlyMode: true,
         environment: "Development",
+        authenticationRequired: false,
         workspaceAuthEnabled: false,
         authHeaderName: "X-ApplyMate-Key",
-        gemini: { configured: true, model: "gemini-4-hydrogen" }
+        gemini: { configured: true, model: "gemini-4-hydrogen" },
+        jobDiscovery: {
+          automaticEnabled: true,
+          intervalMinutes: 360,
+          adzunaConfigured: false,
+          joobleConfigured: false
+        }
       });
     }
     if (url === "/api/v1/candidate/profile" && method === "GET") {
@@ -429,6 +445,21 @@ export function setupDefaultFetchMock(overrides = {}) {
         extractedText: "Ada Lovelace — Senior .NET Engineer\nC#, PostgreSQL, Docker",
         parsedProfile: {},
         suggestions: []
+      });
+    }
+    if (url === "/api/v1/jobs/providers" && method === "GET") {
+      return createJsonResponse({
+        automaticDiscoveryEnabled: true,
+        intervalMinutes: 360,
+        providers: [
+          { key: "greenhouse", label: "Greenhouse", requiresSlug: true, configured: true },
+          { key: "lever", label: "Lever", requiresSlug: true, configured: true },
+          { key: "ashby", label: "Ashby", requiresSlug: true, configured: true },
+          { key: "smartrecruiters", label: "SmartRecruiters", requiresSlug: true, configured: true },
+          { key: "remotive", label: "Remotive (Global Remote)", requiresSlug: false, configured: true },
+          { key: "adzuna", label: "Adzuna (India-wide)", requiresSlug: false, configured: false },
+          { key: "jooble", label: "Jooble (India-wide)", requiresSlug: false, configured: false }
+        ]
       });
     }
     if (url === "/api/v1/jobs/sources" && method === "GET") {

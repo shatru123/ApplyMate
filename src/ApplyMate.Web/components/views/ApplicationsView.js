@@ -551,9 +551,22 @@ export default function ApplicationsView({
                 <div className="view-stack">
                   <div className="panel-header-row">
                     <div>
-                      <h3>
-                        {detail.application.jobPosting?.title || "Application Detail"}
-                      </h3>
+                      <div className="item-title-row">
+                        <h3>
+                          {detail.application.jobPosting?.title || "Application Detail"}
+                        </h3>
+                        {detail.application.jobPosting?.source && (
+                          <span className="badge badge-brand">{detail.application.jobPosting.source}</span>
+                        )}
+                        {detail.application.jobPosting?.sourceType && (
+                          <span className="badge badge-muted">{detail.application.jobPosting.sourceType}</span>
+                        )}
+                        {detail.application.jobPosting?.sourceVerificationStatus && (
+                          <span className={`badge ${detail.application.jobPosting.sourceVerificationStatus === "ATS_PROVIDER_DOMAIN_MATCH" ? "badge-success" : "badge-warning"}`}>
+                            {detail.application.jobPosting.sourceVerificationStatus}
+                          </span>
+                        )}
+                      </div>
                       <p className="subtle small-text">
                         {detail.application.jobPosting?.company} ·{" "}
                         {detail.application.jobPosting?.location || "Location unlisted"}
@@ -561,6 +574,9 @@ export default function ApplicationsView({
                           ? ` · Applied ${formatDateTime(detail.application.appliedAtUtc)}`
                           : ""}
                       </p>
+                      {detail.application.jobPosting?.sourceTrustNote && (
+                        <p className="subtle small-text">{detail.application.jobPosting.sourceTrustNote}</p>
+                      )}
                       {detail.application.jobPosting?.url && (
                         <a
                           href={detail.application.jobPosting.url}

@@ -190,29 +190,32 @@ public sealed class DatabaseStartupService(
         }
     }
 
-    public static async Task SeedDefaultsAsync(AppDbContext db, CancellationToken cancellationToken)
+    public static Task SeedDefaultsAsync(AppDbContext db, CancellationToken cancellationToken) =>
+        SeedWorkspaceDefaultsAsync(db, WorkspaceContext.LocalWorkspaceId, cancellationToken);
+
+    public static async Task SeedWorkspaceDefaultsAsync(AppDbContext db, Guid workspaceId, CancellationToken cancellationToken)
     {
-        if (!await db.Workspaces.AnyAsync(x => x.Id == WorkspaceContext.LocalWorkspaceId, cancellationToken))
+        if (!await db.Workspaces.AnyAsync(x => x.Id == workspaceId, cancellationToken))
         {
             db.Workspaces.Add(new Workspace
             {
-                Id = WorkspaceContext.LocalWorkspaceId,
-                Name = "Local Workspace",
+                Id = workspaceId,
+                Name = workspaceId == WorkspaceContext.LocalWorkspaceId ? "Local Workspace" : "Candidate Workspace",
                 CreatedAtUtc = DateTime.UtcNow
             });
         }
 
-        if (!await db.CandidateProfiles.AnyAsync(x => x.Id == 1, cancellationToken))
+        if (!await db.CandidateProfiles.IgnoreQueryFilters().AnyAsync(x => x.WorkspaceId == workspaceId && x.Id == 1, cancellationToken))
         {
-            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, WorkspaceId = WorkspaceContext.LocalWorkspaceId, UpdatedAtUtc = DateTime.UtcNow });
+            db.CandidateProfiles.Add(new CandidateProfile { Id = 1, WorkspaceId = workspaceId, UpdatedAtUtc = DateTime.UtcNow });
         }
 
-        if (!await db.WorkspaceSettings.AnyAsync(x => x.Id == 1, cancellationToken))
+        if (!await db.WorkspaceSettings.IgnoreQueryFilters().AnyAsync(x => x.WorkspaceId == workspaceId && x.Id == 1, cancellationToken))
         {
             db.WorkspaceSettings.Add(new WorkspaceSettings
             {
                 Id = 1,
-                WorkspaceId = WorkspaceContext.LocalWorkspaceId,
+                WorkspaceId = workspaceId,
                 AllowedStageTransitionsJson = System.Text.Json.JsonSerializer.Serialize(ApplicationStages.DefaultTransitions),
                 UpdatedAtUtc = DateTime.UtcNow
             });

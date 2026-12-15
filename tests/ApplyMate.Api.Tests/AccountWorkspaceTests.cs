@@ -194,4 +194,185 @@ public sealed class AccountWorkspaceTests
         Assert.Equal(HttpStatusCode.BadRequest, shortPassword.StatusCode);
     }
 
+    [Fact]
+    public async Task Resetting_and_importing_preserve_other_workspaces_and_remap_ids()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"applymate_multiws_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            using var factory = new ApplyMateApiFactory(configOverrides: new Dictionary<string, string?>
+            {
+                ["Security:RequireAuthentication"] = "true",
+                ["Storage:ResumePath"] = tempRoot
+            });
+
+            using var clientA = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            using var clientB = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            clientA.DefaultRequestHeaders.Add("X-ApplyMate-Request", "1");
+            clientB.DefaultRequestHeaders.Add("X-ApplyMate-Request", "1");
+
+            var regA = await clientA.PostAsJsonAsync("/api/v1/auth/register",
+                new RegisterAccountRequest("Alpha User", "alpha-reset@example.com", "Alpha-Reset-Pass-2026!"));
+            Assert.Equal(HttpStatusCode.Created, regA.StatusCode);
+
+            var regB = await clientB.PostAsJsonAsync("/api/v1/auth/register",
+                new RegisterAccountRequest("Beta User", "beta-reset@example.com", "Beta-Reset-Pass-2026!"));
+            Assert.Equal(HttpStatusCode.Created, regB.StatusCode);
+
+            var pdfA = ProfileAndResumeTests.BuildSamplePdfBytes("Alpha User", "Skills: C#, PostgreSQL");
+            using (var formA = new MultipartFormDataContent())
+            {
+                formA.Add(new ByteArrayContent(pdfA), "file", "alpha.pdf");
+                var upA = await clientA.PostAsync("/api/v1/resumes", formA);
+                Assert.Equal(HttpStatusCode.OK, upA.StatusCode);
+            }
+
+            var pdfB = ProfileAndResumeTests.BuildSamplePdfBytes("Beta User", "Skills: Python, FastAPI");
+            using (var formB = new MultipartFormDataContent())
+            {
+                formB.Add(new ByteArrayContent(pdfB), "file", "beta.pdf");
+                var upB = await clientB.PostAsync("/api/v1/resumes", formB);
+                Assert.Equal(HttpStatusCode.OK, upB.StatusCode);
+            }
+
+            var backupRes = await clientA.GetAsync("/api/v1/data/export");
+            Assert.Equal(HttpStatusCode.OK, backupRes.StatusCode);
+            var backupJson = await backupRes.Content.ReadAsStringAsync();
+
+            // Importing Candidate A's backup JSON into Candidate B must remap colliding IDs safely.
+            using var importContent = new StringContent(backupJson, System.Text.Encoding.UTF8, "application/json");
+            var importB = await clientB.PostAsync("/api/v1/data/import", importContent);
+            Assert.Equal(HttpStatusCode.OK, importB.StatusCode);
+
+            // Resetting Candidate A must not delete Candidate B's resume file on disk and must re-seed A cleanly.
+            var resetA = await clientA.PostAsJsonAsync("/api/v1/data/reset", new ConfirmResetRequest(true, "DELETE ALL LOCAL DATA"));
+            Assert.Equal(HttpStatusCode.OK, resetA.StatusCode);
+
+            var resumesAfterResetA = await clientA.GetFromJsonAsync<List<ResumeSummaryDto>>("/api/v1/resumes");
+            Assert.NotNull(resumesAfterResetA);
+            Assert.Empty(resumesAfterResetA);
+
+            var profileAfterResetA = await clientA.GetFromJsonAsync<CandidateProfileResponse>("/api/v1/candidate/profile");
+            Assert.NotNull(profileAfterResetA);
+            Assert.Equal("", profileAfterResetA.FullName);
+
+            var resumesB = await clientB.GetFromJsonAsync<List<ResumeSummaryDto>>("/api/v1/resumes");
+            Assert.NotNull(resumesB);
+            Assert.Equal(2, resumesB.Count);
+            foreach (var r in resumesB)
+            {
+                var dl = await clientB.GetAsync($"/api/v1/resumes/{r.Id}/download");
+                Assert.Equal(HttpStatusCode.OK, dl.StatusCode);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Delete_account_requires_password_and_confirmation_and_purges_workspace()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"applymate_delacct_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            using var factory = new ApplyMateApiFactory(configOverrides: new Dictionary<string, string?>
+            {
+                ["Security:RequireAuthentication"] = "true",
+                ["Storage:ResumePath"] = tempRoot
+            });
+
+            using var clientA = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            using var clientB = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            clientA.DefaultRequestHeaders.Add("X-ApplyMate-Request", "1");
+            clientB.DefaultRequestHeaders.Add("X-ApplyMate-Request", "1");
+
+            const string passA = "Delete-Account-Pass-2026!";
+            var regA = await clientA.PostAsJsonAsync("/api/v1/auth/register",
+                new RegisterAccountRequest("Delete Target", "delete-target@example.com", passA));
+            Assert.Equal(HttpStatusCode.Created, regA.StatusCode);
+
+            var regB = await clientB.PostAsJsonAsync("/api/v1/auth/register",
+                new RegisterAccountRequest("Keep User", "keep-user@example.com", "Keep-Account-Pass-2026!"));
+            Assert.Equal(HttpStatusCode.Created, regB.StatusCode);
+
+            var pdfA = ProfileAndResumeTests.BuildSamplePdfBytes("Delete Target", "Skills: Go");
+            using (var formA = new MultipartFormDataContent())
+            {
+                formA.Add(new ByteArrayContent(pdfA), "file", "target.pdf");
+                Assert.Equal(HttpStatusCode.OK, (await clientA.PostAsync("/api/v1/resumes", formA)).StatusCode);
+            }
+
+            var pdfB = ProfileAndResumeTests.BuildSamplePdfBytes("Keep User", "Skills: Java");
+            using (var formB = new MultipartFormDataContent())
+            {
+                formB.Add(new ByteArrayContent(pdfB), "file", "keep.pdf");
+                Assert.Equal(HttpStatusCode.OK, (await clientB.PostAsync("/api/v1/resumes", formB)).StatusCode);
+            }
+
+            var badPhrase = await clientA.PostAsJsonAsync("/api/v1/auth/delete", new DeleteAccountRequest(passA, "NOPE"));
+            Assert.Equal(HttpStatusCode.BadRequest, badPhrase.StatusCode);
+
+            var badPass = await clientA.PostAsJsonAsync("/api/v1/auth/delete", new DeleteAccountRequest("wrong-password", "DELETE MY ACCOUNT"));
+            Assert.Equal(HttpStatusCode.BadRequest, badPass.StatusCode);
+
+            var okDelete = await clientA.PostAsJsonAsync("/api/v1/auth/delete", new DeleteAccountRequest(passA, "DELETE MY ACCOUNT"));
+            Assert.Equal(HttpStatusCode.NoContent, okDelete.StatusCode);
+
+            // Session must be invalidated and account login must fail.
+            var afterDeleteProfile = await clientA.GetAsync("/api/v1/candidate/profile");
+            Assert.Equal(HttpStatusCode.Unauthorized, afterDeleteProfile.StatusCode);
+
+            var relogin = await clientA.PostAsJsonAsync("/api/v1/auth/login", new LoginAccountRequest("delete-target@example.com", passA));
+            Assert.Equal(HttpStatusCode.Unauthorized, relogin.StatusCode);
+
+            // Candidate B's data and file remain untouched.
+            var remainingFiles = Directory.GetFiles(tempRoot, "*", SearchOption.AllDirectories);
+            Assert.Single(remainingFiles);
+            var resumesB = await clientB.GetFromJsonAsync<List<ResumeSummaryDto>>("/api/v1/resumes");
+            Assert.Single(resumesB!);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task System_security_and_job_providers_report_configured_capabilities()
+    {
+        using var factory = new ApplyMateApiFactory(configOverrides: new Dictionary<string, string?>
+        {
+            ["Security:RequireAuthentication"] = "true",
+            ["APPLYMATE_EXTENSION_ID"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            ["ADZUNA_APP_ID"] = "app-id",
+            ["ADZUNA_APP_KEY"] = "app-key",
+            ["JOB_DISCOVERY_ENABLED"] = "true",
+            ["JOB_DISCOVERY_INTERVAL_MINUTES"] = "120"
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+        client.DefaultRequestHeaders.Add("X-ApplyMate-Request", "1");
+
+        var reg = await client.PostAsJsonAsync("/api/v1/auth/register",
+            new RegisterAccountRequest("Cap User", "caps@example.com", "Capabilities-Pass-2026!"));
+        Assert.Equal(HttpStatusCode.Created, reg.StatusCode);
+
+        var sec = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/system/security");
+        Assert.True(sec.GetProperty("authenticationRequired").GetBoolean());
+        Assert.True(sec.GetProperty("extensionCorsConfigured").GetBoolean());
+        Assert.True(sec.GetProperty("jobDiscovery").GetProperty("automaticEnabled").GetBoolean());
+        Assert.Equal(120, sec.GetProperty("jobDiscovery").GetProperty("intervalMinutes").GetInt32());
+        Assert.True(sec.GetProperty("jobDiscovery").GetProperty("adzunaConfigured").GetBoolean());
+        Assert.False(sec.GetProperty("jobDiscovery").GetProperty("joobleConfigured").GetBoolean());
+
+        var providers = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/jobs/providers");
+        Assert.True(providers.GetProperty("automaticDiscoveryEnabled").GetBoolean());
+        var list = providers.GetProperty("providers").EnumerateArray().ToList();
+        Assert.Equal(7, list.Count);
+        Assert.True(list.First(p => p.GetProperty("key").GetString() == "adzuna").GetProperty("configured").GetBoolean());
+        Assert.False(list.First(p => p.GetProperty("key").GetString() == "jooble").GetProperty("configured").GetBoolean());
+    }
 }

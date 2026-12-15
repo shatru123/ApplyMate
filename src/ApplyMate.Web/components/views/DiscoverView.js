@@ -10,6 +10,7 @@ import {
   dismissJob,
   formatDateTime,
   getDiscoveryRuns,
+  getJobProviders,
   getJobSources,
   getJobs,
   saveJob,
@@ -49,8 +50,9 @@ export default function DiscoverView({
   const [syncLocation, setSyncLocation] = useState("");
   const [syncRemoteOnly, setSyncRemoteOnly] = useState(false);
   const [includeRemotive, setIncludeRemotive] = useState(false);
-  const [includeAdzuna, setIncludeAdzuna] = useState(true);
-  const [includeJooble, setIncludeJooble] = useState(true);
+  const [includeAdzuna, setIncludeAdzuna] = useState(false);
+  const [includeJooble, setIncludeJooble] = useState(false);
+  const [providerCatalog, setProviderCatalog] = useState(null);
   const [adHocGreenhouse, setAdHocGreenhouse] = useState("");
   const [adHocLever, setAdHocLever] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -84,12 +86,20 @@ export default function DiscoverView({
     setLoadingSources(true);
     setSourceError("");
     try {
-      const [srcData, runData] = await Promise.all([
+      const [srcData, runData, catalogData] = await Promise.all([
         getJobSources(),
-        getDiscoveryRuns(10)
+        getDiscoveryRuns(10),
+        getJobProviders().catch(() => null)
       ]);
       setSources(Array.isArray(srcData) ? srcData : []);
       setRuns(Array.isArray(runData) ? runData : []);
+      if (catalogData && Array.isArray(catalogData.providers)) {
+        setProviderCatalog(catalogData);
+        const adz = catalogData.providers.find((p) => p.key === "adzuna");
+        const joo = catalogData.providers.find((p) => p.key === "jooble");
+        if (adz?.configured) setIncludeAdzuna(true);
+        if (joo?.configured) setIncludeJooble(true);
+      }
     } catch (err) {
       setSourceError(err.message);
     } finally {
@@ -508,6 +518,14 @@ export default function DiscoverView({
                   onChange={(e) => setIncludeAdzuna(e.target.checked)}
                 />
                 Search Adzuna India
+                {providerCatalog?.providers && (() => {
+                  const adz = providerCatalog.providers.find((p) => p.key === "adzuna");
+                  return adz ? (
+                    <span className={`badge ${adz.configured ? "badge-success" : "badge-muted"}`}>
+                      {adz.configured ? "Configured" : "Needs API key"}
+                    </span>
+                  ) : null;
+                })()}
               </label>
               <label className="inline-check">
                 <input
@@ -516,8 +534,28 @@ export default function DiscoverView({
                   onChange={(e) => setIncludeJooble(e.target.checked)}
                 />
                 Search Jooble India
+                {providerCatalog?.providers && (() => {
+                  const joo = providerCatalog.providers.find((p) => p.key === "jooble");
+                  return joo ? (
+                    <span className={`badge ${joo.configured ? "badge-success" : "badge-muted"}`}>
+                      {joo.configured ? "Configured" : "Needs API key"}
+                    </span>
+                  ) : null;
+                })()}
               </label>
             </div>
+
+            {providerCatalog && (
+              <p className="subtle small-text" data-testid="provider-readiness-note">
+                Automatic workspace refresh:{" "}
+                <strong>
+                  {providerCatalog.automaticDiscoveryEnabled
+                    ? `Enabled (every ${providerCatalog.intervalMinutes} min)`
+                    : "Disabled"}
+                </strong>
+                . Adzuna &amp; Jooble require server credentials in <code>.env</code>; public ATS boards (Greenhouse, Lever, Ashby, SmartRecruiters, Remotive) work immediately.
+              </p>
+            )}
 
             <button
               type="button"

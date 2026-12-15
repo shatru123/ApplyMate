@@ -74,7 +74,7 @@ public sealed class ProfileService(AppDbContext db)
 
         var profile = await db.CandidateProfiles.FirstOrDefaultAsync(x => x.Id == 1, ct);
         var isNew = profile is null;
-        profile ??= new CandidateProfile { Id = 1 };
+        profile ??= new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
 
         profile.FullName = ValidationHelpers.SanitizeBounded(request.FullName, 200);
         profile.Email = ValidationHelpers.SanitizeBounded(request.Email, 254);
@@ -166,7 +166,7 @@ public sealed class ProfileService(AppDbContext db)
             {
                 var profile = await db.CandidateProfiles.FirstOrDefaultAsync(x => x.Id == 1, ct);
                 var isNewProfile = profile is null;
-                profile ??= new CandidateProfile { Id = 1 };
+                profile ??= new CandidateProfile { Id = 1, WorkspaceId = db.CurrentWorkspaceId };
 
                 ApplySuggestionToProfile(profile, suggestion.FieldName, parsed.RootElement, rawValueJson);
                 profile.UpdatedAtUtc = DateTime.UtcNow;
