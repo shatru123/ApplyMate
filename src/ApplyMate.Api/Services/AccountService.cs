@@ -246,7 +246,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
 
         var secret = TotpAuthenticator.GenerateSecret();
         var now = DateTime.UtcNow;
-        account.MfaPendingSecretProtected = mfaSecretProtector.Protect(secret);
+        account.MfaPendingSecretProtected = mfaSecretProtector.Protect(secret, account.Id);
         account.MfaPendingExpiresAtUtc = now.AddMinutes(10);
         await db.SaveChangesAsync(ct);
 
@@ -270,7 +270,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             account.MfaPendingExpiresAtUtc <= DateTime.UtcNow)
             throw new InvalidMfaCodeException("Authenticator setup expired. Start enrollment again.");
 
-        var secret = mfaSecretProtector.Unprotect(account.MfaPendingSecretProtected);
+        var secret = mfaSecretProtector.Unprotect(account.MfaPendingSecretProtected, account.Id);
         if (!TotpAuthenticator.TryValidateCode(secret, code, DateTimeOffset.UtcNow, null, out var acceptedStep))
             throw new InvalidMfaCodeException("The authenticator code is invalid. Check your device clock and try again.");
 
@@ -409,7 +409,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         {
             try
             {
-                var secret = mfaSecretProtector.Unprotect(account.MfaSecretProtected);
+                var secret = mfaSecretProtector.Unprotect(account.MfaSecretProtected, account.Id);
                 if (TotpAuthenticator.TryValidateCode(
                     secret, totpCode, DateTimeOffset.UtcNow, account.MfaLastAcceptedTotpStep, out var step))
                 {
