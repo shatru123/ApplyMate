@@ -1049,7 +1049,7 @@ namespace ApplyMate.Api.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<DateTime?>("LastEmailVerificationSentAtUtc")
+                    b.Property<DateTime?>("LastVerificationEmailRequestedAtUtc")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
@@ -1069,7 +1069,7 @@ namespace ApplyMate.Api.Data.Migrations
                     b.Property<DateTime?>("PasswordResetExpiresAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("LastPasswordResetEmailSentAtUtc")
+                    b.Property<DateTime?>("LastPasswordResetEmailRequestedAtUtc")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
