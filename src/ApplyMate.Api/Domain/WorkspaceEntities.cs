@@ -44,6 +44,17 @@ public sealed class UserAccount
 
 public sealed record RegisterAccountRequest(string FullName, string Email, string Password);
 public sealed record LoginAccountRequest(string Email, string Password, string? TotpCode = null, string? RecoveryCode = null);
+public sealed record MfaEnrollmentRequest(string CurrentPassword);
+public sealed record MfaEnableRequest(string Code);
+public sealed record MfaFactorRequest(string CurrentPassword, string Code, string? RecoveryCode = null);
+public sealed record MfaEnrollmentResponse(string ManualEntryKey, string AuthenticatorUri, DateTime ExpiresAtUtc);
+public sealed record MfaRecoveryCodesResponse(string[] RecoveryCodes);
+public sealed class InvalidMfaCodeException(string message) : Exception(message);
+public sealed class MfaAuthenticationException(MfaVerificationResult result)
+    : Exception("The authenticator code could not be validated.")
+{
+    public MfaVerificationResult Result { get; } = result;
+}
 public sealed record CurrentAccountResponse(
     Guid UserId,
     Guid WorkspaceId,
