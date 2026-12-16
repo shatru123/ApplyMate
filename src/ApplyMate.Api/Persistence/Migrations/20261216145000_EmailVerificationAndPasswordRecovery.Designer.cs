@@ -1078,14 +1078,14 @@ namespace ApplyMate.Api.Data.Migrations
 
                     b.HasIndex("EmailVerificationTokenHash")
                         .IsUnique()
-                        .HasFilter("\\"EmailVerificationTokenHash\\" IS NOT NULL");
+                        .HasFilter("\"EmailVerificationTokenHash\" IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
 
                     b.HasIndex("PasswordResetTokenHash")
                         .IsUnique()
-                        .HasFilter("\\"PasswordResetTokenHash\\" IS NOT NULL");
+                        .HasFilter("\"PasswordResetTokenHash\" IS NOT NULL");
 
                     b.HasIndex("WorkspaceId");
 
