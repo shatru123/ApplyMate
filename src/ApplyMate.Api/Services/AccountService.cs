@@ -114,8 +114,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null) return null;
 
         var now = DateTime.UtcNow;
-        if (account.LastVerificationEmailRequestedAtUtc is { } lastSentAt &&
-            lastSentAt > now - EmailActionCooldown)
+        if (account.LastVerificationEmailRequestedAtUtc is { } lastRequestedAt &&
+            lastRequestedAt > now - EmailActionCooldown)
             return null;
 
         var token = CreateOpaqueToken();
@@ -128,7 +128,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Another request already rotated the token or sent a verification message.
+            // Another request already rotated the token or claimed the verification-email cooldown.
             return null;
         }
 
@@ -174,8 +174,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null) return null;
 
         var now = DateTime.UtcNow;
-        if (account.LastPasswordResetEmailRequestedAtUtc is { } lastSentAt &&
-            lastSentAt > now - EmailActionCooldown)
+        if (account.LastPasswordResetEmailRequestedAtUtc is { } lastRequestedAt &&
+            lastRequestedAt > now - EmailActionCooldown)
             return null;
 
         var token = CreateOpaqueToken();
