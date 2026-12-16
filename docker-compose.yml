@@ -34,6 +34,10 @@ services:
       ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
       ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
       JOOBLE_API_KEY: ${JOOBLE_API_KEY:-}
+      Email__ResendApiKey: ${RESEND_API_KEY:-}
+      Email__FromAddress: ${EMAIL_FROM_ADDRESS:-}
+      Email__FromName: ${EMAIL_FROM_NAME:-ApplyMate AI}
+      Email__PublicBaseUrl: ${EMAIL_PUBLIC_BASE_URL:-http://localhost:3000}
     healthcheck:
       test: ["CMD", "dotnet", "ApplyMate.Api.dll", "--healthcheck"]
       interval: 5s
