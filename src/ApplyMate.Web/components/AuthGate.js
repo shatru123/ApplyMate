@@ -303,7 +303,7 @@ export default function AuthGate() {
                       value={mfaCode}
                       onChange={(e) => setMfaCode(e.target.value)}
                       autoComplete="one-time-code"
-                      inputMode="numeric"
+                      autoCapitalize="characters"
                       maxLength={40}
                       required
                       data-testid="auth-mfa-code-input"
