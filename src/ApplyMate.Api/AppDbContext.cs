@@ -110,9 +110,9 @@ public sealed class AppDbContext : DbContext
             e.Property(x => x.EmailVerificationTokenHash).HasMaxLength(64).IsConcurrencyToken();
             e.Property(x => x.PasswordResetTokenHash).HasMaxLength(64).IsConcurrencyToken();
             e.HasIndex(x => x.EmailVerificationTokenHash).IsUnique()
-                .HasFilter("\\"EmailVerificationTokenHash\\" IS NOT NULL");
+                .HasFilter("\"EmailVerificationTokenHash\" IS NOT NULL");
             e.HasIndex(x => x.PasswordResetTokenHash).IsUnique()
-                .HasFilter("\\"PasswordResetTokenHash\\" IS NOT NULL");
+                .HasFilter("\"PasswordResetTokenHash\" IS NOT NULL");
             e.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
 
