@@ -16,6 +16,7 @@ import WorkspaceShell from "./WorkspaceShell";
 export default function AuthGate() {
   const [phase, setPhase] = useState("loading");
   const [authenticationRequired, setAuthenticationRequired] = useState(false);
+  const [emailDeliveryConfigured, setEmailDeliveryConfigured] = useState(true);
   const [account, setAccount] = useState(null);
   const [mode, setMode] = useState("register");
   const [fullName, setFullName] = useState("");
@@ -72,6 +73,7 @@ export default function AuthGate() {
         const status = await getAuthStatus();
         if (!active) return;
         setAuthenticationRequired(Boolean(status?.authenticationRequired));
+        setEmailDeliveryConfigured(Boolean(status?.registrationEnabled));
         try {
           const current = await getCurrentAccount();
           if (active && current?.userId) {
@@ -234,6 +236,12 @@ export default function AuthGate() {
           {mode === "reset" && "Your reset link is valid for one hour and can only be used once."}
         </p>
 
+        {mode === "register" && !emailDeliveryConfigured && (
+          <p className="warning-text" role="status" data-testid="email-delivery-unavailable">
+            Account registration is temporarily unavailable. Transactional email delivery must be configured by the service administrator.
+          </p>
+        )}
+
         {mode === "verification" ? (
           <form className="view-stack" onSubmit={resendVerification}>
             <label className="field">
@@ -242,7 +250,7 @@ export default function AuthGate() {
             </label>
             {notice && <p className="hint" role="status" data-testid="auth-notice">{notice}</p>}
             {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
-            <button className="btn" type="submit" disabled={submitting || !email.trim()} data-testid="resend-verification-btn">
+            <button className="btn" type="submit" disabled={submitting || !email.trim() || !emailDeliveryConfigured} data-testid="resend-verification-btn">
               {submitting ? "Please wait…" : "Resend verification email"}
             </button>
           </form>
@@ -277,7 +285,7 @@ export default function AuthGate() {
             ) : null}
             {notice && <p className="hint" role="status" data-testid="auth-notice">{notice}</p>}
             {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
-            <button className="btn" type="submit" disabled={submitting} data-testid="auth-submit-btn">
+            <button className="btn" type="submit" disabled={submitting || ((mode === "register" || mode === "forgot") && !emailDeliveryConfigured)} data-testid="auth-submit-btn">
               {submitting ? "Please wait…" : mode === "register" ? "Create account" : mode === "login" ? "Sign in" : mode === "forgot" ? "Send reset link" : "Reset password"}
             </button>
           </form>
