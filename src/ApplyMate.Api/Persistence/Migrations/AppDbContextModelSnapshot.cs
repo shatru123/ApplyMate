@@ -1076,6 +1076,11 @@ namespace ApplyMate.Api.Data.Migrations
                     b.Property<DateTime?>("MfaEnabledAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("MfaSessionVersion")
+                        .IsConcurrencyToken()
+                        .HasDefaultValue(0)
+                        .HasColumnType("integer");
+
                     b.Property<int>("MfaFailedAttempts")
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
