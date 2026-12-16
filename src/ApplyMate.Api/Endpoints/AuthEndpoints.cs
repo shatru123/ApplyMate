@@ -31,15 +31,28 @@ public static class AuthEndpoints
         group.MapPost("/register", async (
             RegisterAccountRequest request,
             AccountService accounts,
-            HttpContext context,
+            IEmailSender emailSender,
+            IConfiguration configuration,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
+            if (!emailSender.IsConfigured)
+                return Results.Json(new { error = "Email delivery is not configured. Configure Resend before enabling candidate registration.", code = "EMAIL_DELIVERY_NOT_CONFIGURED" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
             try
             {
-                var (account, profile) = await accounts.RegisterAsync(request, ct);
-                await SignInAsync(context, account);
+                var (account, profile, token) = await accounts.RegisterAsync(request, ct);
+                var verifyUrl = BuildActionUrl(configuration, "verifyEmail", token);
+                await emailSender.SendAsync(
+                    account.Email,
+                    "Verify your ApplyMate email address",
+                    $"<p>Hello {System.Net.WebUtility.HtmlEncode(profile.FullName)},</p><p>Verify your email address to activate your ApplyMate workspace.</p><p><a href=\"{verifyUrl}\">Verify email address</a></p><p>This link expires in 24 hours and can only be used once.</p>",
+                    $"Hello {profile.FullName},\n\nVerify your ApplyMate email address: {verifyUrl}\n\nThis link expires in 24 hours and can only be used once.",
+                    ct);
+
                 return Results.Created("/api/v1/auth/me",
-                    new CurrentAccountResponse(account.Id, account.WorkspaceId, account.Email, profile.FullName, account.CreatedAtUtc));
+                    new { email = account.Email, verificationRequired = true, message = "Check your inbox to verify your email address." });
             }
             catch (DuplicateAccountException ex)
             {
@@ -48,6 +61,12 @@ public static class AuthEndpoints
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+            catch (Exception ex) when (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
+            {
+                loggerFactory.CreateLogger("AuthEndpoints").LogWarning(ex, "Verification message could not be delivered after account registration.");
+                return Results.Json(new { error = "Your account was created, but the verification email could not be delivered. Use Resend verification after checking the email configuration.", code = "EMAIL_DELIVERY_FAILED" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
             }
         }).AllowAnonymous();
 
@@ -61,8 +80,119 @@ public static class AuthEndpoints
             if (account is null)
                 return Results.Json(new { error = "Email or password is incorrect.", code = "INVALID_CREDENTIALS" },
                     statusCode: StatusCodes.Status401Unauthorized);
+            if (account.EmailVerifiedAtUtc is null)
+                return Results.Json(new { error = "Verify your email address before signing in.", code = "EMAIL_NOT_VERIFIED" },
+                    statusCode: StatusCodes.Status403Forbidden);
             await SignInAsync(context, account);
             return Results.Ok(await accounts.GetCurrentAsync(account.Id, ct));
+        }).AllowAnonymous();
+
+        group.MapPost("/email/verification/resend", async (
+            EmailAddressRequest request,
+            AccountService accounts,
+            IEmailSender emailSender,
+            IConfiguration configuration,
+            ILogger<AuthEndpointsMarker> logger,
+            CancellationToken ct) =>
+        {
+            if (!emailSender.IsConfigured)
+                return Results.Json(new { error = "Email delivery is not configured.", code = "EMAIL_DELIVERY_NOT_CONFIGURED" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            try
+            {
+                var issued = await accounts.CreateEmailVerificationTokenAsync(request.Email, ct);
+                if (issued is not null)
+                {
+                    var url = BuildActionUrl(configuration, "verifyEmail", issued.Token);
+                    await emailSender.SendAsync(
+                        issued.Account.Email,
+                        "Verify your ApplyMate email address",
+                        $"<p>Verify your ApplyMate email address:</p><p><a href=\"{url}\">Verify email address</a></p><p>This link expires in 24 hours and can only be used once.</p>",
+                        $"Verify your ApplyMate email address: {url}\n\nThis link expires in 24 hours and can only be used once.",
+                        ct);
+                }
+            }
+            catch (Exception ex) when (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
+            {
+                logger.LogWarning(ex, "Email verification resend could not be delivered.");
+            }
+
+            return Results.Accepted(value: new { message = "If the address belongs to an unverified account, a verification email will be sent." });
+        }).AllowAnonymous();
+
+        group.MapPost("/email/verify", async (
+            VerifyEmailRequest request,
+            AccountService accounts,
+            HttpContext context,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                var account = await accounts.VerifyEmailAsync(request.Token, ct);
+                await SignInAsync(context, account);
+                var current = await accounts.GetCurrentAsync(account.Id, ct);
+                return Results.Ok(current);
+            }
+            catch (InvalidAccountTokenException)
+            {
+                return Results.BadRequest(new { error = "This verification link is invalid, expired, or already used.", code = "INVALID_OR_EXPIRED_TOKEN" });
+            }
+        }).AllowAnonymous();
+
+        group.MapPost("/password/forgot", async (
+            EmailAddressRequest request,
+            AccountService accounts,
+            IEmailSender emailSender,
+            IConfiguration configuration,
+            ILogger<AuthEndpointsMarker> logger,
+            CancellationToken ct) =>
+        {
+            if (!emailSender.IsConfigured)
+                return Results.Json(new { error = "Email delivery is not configured.", code = "EMAIL_DELIVERY_NOT_CONFIGURED" },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            try
+            {
+                var issued = await accounts.CreatePasswordResetTokenAsync(request.Email, ct);
+                if (issued is not null)
+                {
+                    var url = BuildActionUrl(configuration, "resetPassword", issued.Token);
+                    await emailSender.SendAsync(
+                        issued.Account.Email,
+                        "Reset your ApplyMate password",
+                        $"<p>A password reset was requested for your ApplyMate account.</p><p><a href=\"{url}\">Reset password</a></p><p>This link expires in one hour and can only be used once. Ignore this email if you did not request the reset.</p>",
+                        $"Reset your ApplyMate password: {url}\n\nThis link expires in one hour and can only be used once. Ignore this email if you did not request the reset.",
+                        ct);
+                }
+            }
+            catch (Exception ex) when (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
+            {
+                // Keep the response identical for known and unknown addresses.
+                logger.LogWarning(ex, "Password reset email could not be delivered.");
+            }
+
+            return Results.Accepted(value: new { message = "If a verified account exists for that address, password reset instructions will be sent." });
+        }).AllowAnonymous();
+
+        group.MapPost("/password/reset", async (
+            ResetPasswordRequest request,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            try
+            {
+                await accounts.ResetPasswordAsync(request.Token, request.NewPassword, ct);
+                return Results.NoContent();
+            }
+            catch (InvalidAccountTokenException)
+            {
+                return Results.BadRequest(new { error = "This password reset link is invalid, expired, or already used.", code = "INVALID_OR_EXPIRED_TOKEN" });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
         }).AllowAnonymous();
 
         group.MapPost("/password/change", async (
@@ -144,6 +274,18 @@ public static class AuthEndpoints
         return app;
     }
 
+
+    private static string BuildActionUrl(IConfiguration configuration, string parameter, string token)
+    {
+        var publicBaseUrl = configuration["Email:PublicBaseUrl"]?.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(publicBaseUrl) ||
+            !Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out _))
+            throw new EmailDeliveryNotConfiguredException();
+
+        return $"{publicBaseUrl}/?{parameter}={Uri.EscapeDataString(token)}";
+    }
+
+    private sealed class AuthEndpointsMarker;
     private static Task SignInAsync(HttpContext context, UserAccount account)
     {
         var claims = new[]
