@@ -793,6 +793,7 @@ export default function SettingsView({
                       value={mfaFactorCode}
                       onChange={(e) => setMfaFactorCode(e.target.value)}
                       autoComplete="one-time-code"
+                      autoCapitalize="characters"
                       maxLength={40}
                       required
                       data-testid="mfa-action-code"
