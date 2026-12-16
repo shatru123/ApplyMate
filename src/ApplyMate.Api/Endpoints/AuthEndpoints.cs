@@ -288,13 +288,18 @@ public static class AuthEndpoints
             MfaEnableRequest request,
             ClaimsPrincipal principal,
             AccountService accounts,
+            HttpContext context,
             CancellationToken ct) =>
         {
             var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await accounts.ConfirmMfaEnrollmentAsync(userId, request.Code, ct));
+                var recoveryCodes = await accounts.ConfirmMfaEnrollmentAsync(userId, request.Code, ct);
+                var updatedAccount = await accounts.GetAccountForAuthenticationAsync(userId, ct);
+                if (updatedAccount is null) return Results.Unauthorized();
+                await SignInAsync(context, updatedAccount);
+                return Results.Ok(recoveryCodes);
             }
             catch (InvalidMfaCodeException ex)
             {
@@ -318,6 +323,7 @@ public static class AuthEndpoints
             MfaFactorRequest request,
             ClaimsPrincipal principal,
             AccountService accounts,
+            HttpContext context,
             CancellationToken ct) =>
         {
             var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -325,6 +331,9 @@ public static class AuthEndpoints
             try
             {
                 await accounts.DisableMfaAsync(userId, request, ct);
+                var updatedAccount = await accounts.GetAccountForAuthenticationAsync(userId, ct);
+                if (updatedAccount is null) return Results.Unauthorized();
+                await SignInAsync(context, updatedAccount);
                 return Results.NoContent();
             }
             catch (InvalidCurrentPasswordException)
@@ -463,7 +472,7 @@ public static class AuthEndpoints
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new Claim(ClaimTypes.Email, account.Email),
             new Claim("workspace_id", account.WorkspaceId.ToString()),
-            new Claim("auth_version", AccountService.GetAuthVersion(account.PasswordHash))
+            new Claim("auth_version", AccountService.GetAuthVersion(account))
         };
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         return context.SignInAsync(
