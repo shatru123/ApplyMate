@@ -178,6 +178,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
                  x.EmailVerifiedAtUtc != null, ct);
 
         if (account is null) throw new InvalidAccountTokenException();
+        if (VerifyPassword(newPassword, account.PasswordHash))
+            throw new ArgumentException("Choose a password that is different from your current password.");
 
         account.PasswordHash = HashPassword(newPassword);
         account.PasswordResetTokenHash = null;
