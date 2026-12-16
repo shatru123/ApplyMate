@@ -30,19 +30,29 @@ public sealed class UserAccount
     public string? PasswordResetTokenHash { get; set; }
     public DateTime? PasswordResetExpiresAtUtc { get; set; }
     public DateTime? LastPasswordResetEmailRequestedAtUtc { get; set; }
+    public string? MfaSecretProtected { get; set; }
+    public string? MfaPendingSecretProtected { get; set; }
+    public DateTime? MfaPendingExpiresAtUtc { get; set; }
+    public DateTime? MfaEnabledAtUtc { get; set; }
+    public long? MfaLastAcceptedTotpStep { get; set; }
+    public string MfaRecoveryCodeHashesJson { get; set; } = "[]";
+    public int MfaFailedAttempts { get; set; }
+    public DateTime? MfaLockedUntilUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAtUtc { get; set; }
 }
 
 public sealed record RegisterAccountRequest(string FullName, string Email, string Password);
-public sealed record LoginAccountRequest(string Email, string Password);
+public sealed record LoginAccountRequest(string Email, string Password, string? TotpCode = null, string? RecoveryCode = null);
 public sealed record CurrentAccountResponse(
     Guid UserId,
     Guid WorkspaceId,
     string Email,
     string FullName,
     DateTime CreatedAtUtc,
-    DateTime? EmailVerifiedAtUtc);
+    DateTime? EmailVerifiedAtUtc,
+    bool MfaEnabled,
+    int MfaRecoveryCodesRemaining);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record DeleteAccountRequest(string CurrentPassword, string ConfirmationPhrase);
