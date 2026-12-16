@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Security.Cryptography;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -18,6 +20,26 @@ public sealed class MfaAuthenticationTests
         Assert.True(TotpAuthenticator.TryValidateCode(
             rfcSecret, "287082", DateTimeOffset.FromUnixTimeSeconds(59), null, out var acceptedStep));
         Assert.Equal(1, acceptedStep);
+    }
+
+    [Fact]
+    public void Encrypted_authenticator_secrets_are_bound_to_the_candidate_account()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Mfa:EncryptionKeyBase64"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+            })
+            .Build();
+        var protector = new MfaSecretProtector(configuration);
+        var accountId = Guid.NewGuid();
+        var otherAccountId = Guid.NewGuid();
+        const string secret = "JBSWY3DPEHPK3PXP";
+
+        var encrypted = protector.Protect(secret, accountId);
+
+        Assert.Equal(secret, protector.Unprotect(encrypted, accountId));
+        Assert.Throws<CryptographicException>(() => protector.Unprotect(encrypted, otherAccountId));
     }
 
     [Fact]
@@ -41,6 +63,12 @@ public sealed class MfaAuthenticationTests
 
         await RegisterAndVerifyAsync(factory, candidate, email, password);
 
+        using var olderBrowser = NewCookieClient(factory);
+        var olderBrowserLogin = await olderBrowser.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginAccountRequest(email, password));
+        Assert.Equal(HttpStatusCode.OK, olderBrowserLogin.StatusCode);
+
         var enrollment = await candidate.PostAsJsonAsync(
             "/api/v1/auth/mfa/enroll",
             new MfaEnrollmentRequest(password));
@@ -59,6 +87,11 @@ public sealed class MfaAuthenticationTests
         var enabledPayload = await enable.Content.ReadFromJsonAsync<MfaRecoveryCodesResponse>();
         Assert.NotNull(enabledPayload);
         Assert.Equal(10, enabledPayload.RecoveryCodes.Length);
+
+        var currentSessionProfile = await candidate.GetAsync("/api/v1/candidate/profile");
+        Assert.Equal(HttpStatusCode.OK, currentSessionProfile.StatusCode);
+        var previousSessionProfile = await olderBrowser.GetAsync("/api/v1/candidate/profile");
+        Assert.Equal(HttpStatusCode.Unauthorized, previousSessionProfile.StatusCode);
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -156,6 +189,20 @@ public sealed class MfaAuthenticationTests
         var payload = await enrollment.Content.ReadFromJsonAsync<MfaEnrollmentResponse>();
         Assert.NotNull(payload);
         var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / TotpAuthenticator.PeriodSeconds;
+        var validWindowCodes = new HashSet<string>
+        {
+            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step - 1),
+            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step),
+            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 1)
+        };
+        var invalidCodeNumber = 0;
+        var invalidCode = "000000";
+        while (validWindowCodes.Contains(invalidCode))
+        {
+            invalidCodeNumber++;
+            invalidCode = invalidCodeNumber.ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var enable = await candidate.PostAsJsonAsync(
             "/api/v1/auth/mfa/enable",
             new MfaEnableRequest(TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step)));
@@ -168,7 +215,7 @@ public sealed class MfaAuthenticationTests
         {
             lastFailure = await anonymous.PostAsJsonAsync(
                 "/api/v1/auth/login",
-                new LoginAccountRequest(email, password, TotpCode: "000000"));
+                new LoginAccountRequest(email, password, TotpCode: invalidCode));
         }
 
         Assert.NotNull(lastFailure);
