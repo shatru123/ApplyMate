@@ -219,3 +219,6 @@ public sealed record MfaEnableRequest(string Code);
 public sealed record MfaFactorRequest(string CurrentPassword, string Code, string? RecoveryCode = null);
 public sealed record MfaEnrollmentResponse(string ManualEntryKey, string AuthenticatorUri, DateTime ExpiresAtUtc);
 public sealed record MfaRecoveryCodesResponse(string[] RecoveryCodes);
+
+public sealed class MfaSecretUnavailableException
+    : Exception("The authenticator secret could not be decrypted. Restore the configured MFA encryption key.");
