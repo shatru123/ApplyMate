@@ -62,7 +62,7 @@ public static class AuthEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
             }
-            catch (Exception ex) when (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
             {
                 loggerFactory.CreateLogger("AuthEndpoints").LogWarning(ex, "Verification message could not be delivered after account registration.");
                 return Results.Json(new { error = "Your account was created, but the verification email could not be delivered. Use Resend verification after checking the email configuration.", code = "EMAIL_DELIVERY_FAILED" },
@@ -92,7 +92,7 @@ public static class AuthEndpoints
             AccountService accounts,
             IEmailSender emailSender,
             IConfiguration configuration,
-            ILogger<AuthEndpointsMarker> logger,
+            ILogger<AuthEndpoints> logger,
             CancellationToken ct) =>
         {
             if (!emailSender.IsConfigured)
@@ -145,7 +145,7 @@ public static class AuthEndpoints
             AccountService accounts,
             IEmailSender emailSender,
             IConfiguration configuration,
-            ILogger<AuthEndpointsMarker> logger,
+            ILogger<AuthEndpoints> logger,
             CancellationToken ct) =>
         {
             if (!emailSender.IsConfigured)
