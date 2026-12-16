@@ -26,8 +26,10 @@ public sealed class UserAccount
     public DateTime? EmailVerifiedAtUtc { get; set; }
     public string? EmailVerificationTokenHash { get; set; }
     public DateTime? EmailVerificationExpiresAtUtc { get; set; }
+    public DateTime? LastVerificationEmailRequestedAtUtc { get; set; }
     public string? PasswordResetTokenHash { get; set; }
     public DateTime? PasswordResetExpiresAtUtc { get; set; }
+    public DateTime? LastPasswordResetEmailRequestedAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAtUtc { get; set; }
 }

@@ -109,7 +109,8 @@ ApplyMate/
 
 - Candidate registration creates an inactive account and sends an email-verification link. Candidate workspace endpoints and sign-in remain unavailable until that link is verified.
 - Verification links are single-use, stored only as SHA-256 hashes, and expire after 24 hours. **Settings are not needed to resend:** the sign-in screen has a Resend verification action.
-- Password-reset requests return the same public response for known and unknown email addresses. Reset links are single-use, stored as hashes, and expire after one hour.
+- Verification and password-reset emails have a persistent two-minute per-account cooldown in addition to IP-based API throttling. Repeated or concurrent requests do not rotate active links or send duplicate messages during the cooldown.
+- Password-reset requests return the same public response for known, unknown, and cooldown-limited addresses. Reset links are single-use, stored as hashes, and expire after one hour.
 - A successful password reset changes the password hash, revokes the workspace Chrome extension key, and invalidates previously issued browser sessions.
 - Configure `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS` (a sender/domain verified in Resend), and `EMAIL_PUBLIC_BASE_URL` in the API environment. The API sends transactional mail through Resend; the key stays server-side. Use the public dashboard URL without a path, for example `https://applymate.example`.
 - For local development, point `EMAIL_PUBLIC_BASE_URL` to `http://localhost:3000`. An email provider and verified sender are still required to receive the actual link; registration is deliberately not auto-verified when mail delivery is unavailable.
@@ -120,6 +121,7 @@ Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Pers
 - `20261212150803_InitialMvpSchema`
 - `20261212150954_FullPlatformSchema`
 - `20261216145000_EmailVerificationAndPasswordRecovery`
+- `20261216162000_AccountEmailCooldowns`
 
 On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines legacy MVP databases without discarding existing rows, applies EF migrations, provisions workspace ownership columns and account tables, and seeds a compatibility local workspace. Existing single-user rows are assigned to that local workspace.
 

@@ -8,6 +8,7 @@ namespace ApplyMate.Api;
 public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceContext)
 {
     private const int Iterations = 210_000;
+    private static readonly TimeSpan EmailActionCooldown = TimeSpan.FromMinutes(2);
     private static readonly Regex EmailPattern = new(
         @"^[^\s@]+@[^\s@]+\.[^\s@]+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -46,6 +47,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             PasswordHash = HashPassword(request.Password),
             EmailVerificationTokenHash = HashToken(verificationToken),
             EmailVerificationExpiresAtUtc = now.AddHours(24),
+            LastVerificationEmailRequestedAtUtc = now,
             CreatedAtUtc = now
         };
 
@@ -111,10 +113,25 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             x => x.NormalizedEmail == normalizedEmail && x.EmailVerifiedAtUtc == null, ct);
         if (account is null) return null;
 
+        var now = DateTime.UtcNow;
+        if (account.LastVerificationEmailRequestedAtUtc is { } lastRequestedAt &&
+            lastRequestedAt > now - EmailActionCooldown)
+            return null;
+
         var token = CreateOpaqueToken();
         account.EmailVerificationTokenHash = HashToken(token);
-        account.EmailVerificationExpiresAtUtc = DateTime.UtcNow.AddHours(24);
-        await db.SaveChangesAsync(ct);
+        account.EmailVerificationExpiresAtUtc = now.AddHours(24);
+        account.LastVerificationEmailRequestedAtUtc = now;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another request already rotated the token or claimed the verification-email cooldown.
+            return null;
+        }
+
         return new AccountActionToken(account, token);
     }
 
@@ -156,10 +173,25 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             x => x.NormalizedEmail == normalizedEmail && x.EmailVerifiedAtUtc != null, ct);
         if (account is null) return null;
 
+        var now = DateTime.UtcNow;
+        if (account.LastPasswordResetEmailRequestedAtUtc is { } lastRequestedAt &&
+            lastRequestedAt > now - EmailActionCooldown)
+            return null;
+
         var token = CreateOpaqueToken();
         account.PasswordResetTokenHash = HashToken(token);
-        account.PasswordResetExpiresAtUtc = DateTime.UtcNow.AddHours(1);
-        await db.SaveChangesAsync(ct);
+        account.PasswordResetExpiresAtUtc = now.AddHours(1);
+        account.LastPasswordResetEmailRequestedAtUtc = now;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Keep the public response unchanged when concurrent requests race.
+            return null;
+        }
+
         return new AccountActionToken(account, token);
     }
 
