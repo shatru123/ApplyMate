@@ -45,6 +45,20 @@ public sealed class AccountEmailSecurityTests
             new RegisterAccountRequest("Resend Candidate", "resend@example.com", "Resend-Candidate-Pass-2026!"));
         Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
         var oldToken = GetToken(factory, "resend@example.com", "Verify");
+        var messagesAfterRegistration = factory.EmailSender.Messages.Count;
+
+        var throttledResend = await candidate.PostAsJsonAsync("/api/v1/auth/email/verification/resend",
+            new EmailAddressRequest("resend@example.com"));
+        Assert.Equal(HttpStatusCode.Accepted, throttledResend.StatusCode);
+        Assert.Equal(messagesAfterRegistration, factory.EmailSender.Messages.Count);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var account = await db.UserAccounts.SingleAsync(x => x.NormalizedEmail == "RESEND@EXAMPLE.COM");
+            account.LastEmailVerificationSentAtUtc = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
 
         var resend = await candidate.PostAsJsonAsync("/api/v1/auth/email/verification/resend",
             new EmailAddressRequest("resend@example.com"));
@@ -108,6 +122,27 @@ public sealed class AccountEmailSecurityTests
         var knownMessage = await knownReset.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         var unknownMessage = await unknownReset.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         Assert.Equal(knownMessage.GetProperty("message").GetString(), unknownMessage.GetProperty("message").GetString());
+
+        var messagesAfterFirstResetRequest = factory.EmailSender.Messages.Count;
+        var throttledReset = await anonymous.PostAsJsonAsync("/api/v1/auth/password/forgot",
+            new EmailAddressRequest(email));
+        Assert.Equal(HttpStatusCode.Accepted, throttledReset.StatusCode);
+        var throttledMessage = await throttledReset.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(knownMessage.GetProperty("message").GetString(), throttledMessage.GetProperty("message").GetString());
+        Assert.Equal(messagesAfterFirstResetRequest, factory.EmailSender.Messages.Count);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var account = await db.UserAccounts.SingleAsync(x => x.NormalizedEmail == "RESET-CANDIDATE@EXAMPLE.COM");
+            account.LastPasswordResetEmailSentAtUtc = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+
+        var allowedReset = await anonymous.PostAsJsonAsync("/api/v1/auth/password/forgot",
+            new EmailAddressRequest(email));
+        Assert.Equal(HttpStatusCode.Accepted, allowedReset.StatusCode);
+        Assert.Equal(messagesAfterFirstResetRequest + 1, factory.EmailSender.Messages.Count);
 
         var resetToken = GetToken(factory, email, "Reset");
         var reset = await anonymous.PostAsJsonAsync("/api/v1/auth/password/reset",
