@@ -129,6 +129,38 @@ public sealed class MfaAuthenticationTests
         var recovery = await enabled.Content.ReadFromJsonAsync<MfaRecoveryCodesResponse>();
         Assert.NotNull(recovery);
 
+        var disable = await candidate.PostAsJsonAsync(
+            "/api/v1/auth/mfa/disable",
+            new MfaFactorRequest(password, recovery.RecoveryCodes[0]));
+        Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
+
+        await candidate.PostAsync("/api/v1/auth/logout", null);
+        using var anonymous = factory.CreateClient();
+        var passwordOnly = await anonymous.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginAccountRequest(email, password));
+        Assert.Equal(HttpStatusCode.OK, passwordOnly.StatusCode);
+    }
+
+    [Fact]
+    public async Task Five_invalid_second_factor_attempts_lock_MFA_login_for_ten_minutes()
+    {
+        using var factory = NewFactory();
+        using var candidate = NewCookieClient(factory);
+        const string email = "mfa-lockout@example.com";
+        const string password = "Mfa-Lockout-Password-2026!";
+        await RegisterAndVerifyAsync(factory, candidate, email, password);
+
+        var enrollment = await candidate.PostAsJsonAsync(
+            "/api/v1/auth/mfa/enroll", new MfaEnrollmentRequest(password));
+        var payload = await enrollment.Content.ReadFromJsonAsync<MfaEnrollmentResponse>();
+        Assert.NotNull(payload);
+        var step = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / TotpAuthenticator.PeriodSeconds;
+        var enable = await candidate.PostAsJsonAsync(
+            "/api/v1/auth/mfa/enable",
+            new MfaEnableRequest(TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step)));
+        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+
         await candidate.PostAsync("/api/v1/auth/logout", null);
         using var anonymous = factory.CreateClient();
         HttpResponseMessage? lastFailure = null;
@@ -138,31 +170,13 @@ public sealed class MfaAuthenticationTests
                 "/api/v1/auth/login",
                 new LoginAccountRequest(email, password, TotpCode: "000000"));
         }
+
         Assert.NotNull(lastFailure);
         Assert.Equal(HttpStatusCode.Unauthorized, lastFailure.StatusCode);
-
         var locked = await anonymous.PostAsJsonAsync(
             "/api/v1/auth/login",
-            new LoginAccountRequest(email, password, RecoveryCode: recovery.RecoveryCodes[0]));
+            new LoginAccountRequest(email, password, TotpCode: TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 1)));
         Assert.Equal((HttpStatusCode)429, locked.StatusCode);
-
-        using var freshAuthenticated = NewCookieClient(factory);
-        var freshCodeStep = step + 1;
-        var login = await freshAuthenticated.PostAsJsonAsync(
-            "/api/v1/auth/login",
-            new LoginAccountRequest(email, password, TotpCode: TotpAuthenticator.GenerateCode(enrollmentPayload.ManualEntryKey, freshCodeStep)));
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-
-        var disable = await freshAuthenticated.PostAsJsonAsync(
-            "/api/v1/auth/mfa/disable",
-            new MfaFactorRequest(password, "", recovery.RecoveryCodes[0]));
-        Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
-
-        await freshAuthenticated.PostAsync("/api/v1/auth/logout", null);
-        var passwordOnly = await freshAuthenticated.PostAsJsonAsync(
-            "/api/v1/auth/login",
-            new LoginAccountRequest(email, password));
-        Assert.Equal(HttpStatusCode.OK, passwordOnly.StatusCode);
     }
 
     private static ApplyMateApiFactory NewFactory() =>
