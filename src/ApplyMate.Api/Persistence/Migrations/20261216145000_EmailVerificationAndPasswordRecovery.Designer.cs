@@ -13,7 +13,7 @@ namespace ApplyMate.Api.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
     [Migration("20261216145000_EmailVerificationAndPasswordRecovery")]
-    partial class EmailVerificationAndPasswordRecovery
+    public partial class EmailVerificationAndPasswordRecovery
     {
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
