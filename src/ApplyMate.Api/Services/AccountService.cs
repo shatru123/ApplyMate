@@ -47,7 +47,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             PasswordHash = HashPassword(request.Password),
             EmailVerificationTokenHash = HashToken(verificationToken),
             EmailVerificationExpiresAtUtc = now.AddHours(24),
-            LastEmailVerificationSentAtUtc = now,
+            LastVerificationEmailRequestedAtUtc = now,
             CreatedAtUtc = now
         };
 
@@ -114,14 +114,14 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null) return null;
 
         var now = DateTime.UtcNow;
-        if (account.LastEmailVerificationSentAtUtc is { } lastSentAt &&
+        if (account.LastVerificationEmailRequestedAtUtc is { } lastSentAt &&
             lastSentAt > now - EmailActionCooldown)
             return null;
 
         var token = CreateOpaqueToken();
         account.EmailVerificationTokenHash = HashToken(token);
         account.EmailVerificationExpiresAtUtc = now.AddHours(24);
-        account.LastEmailVerificationSentAtUtc = now;
+        account.LastVerificationEmailRequestedAtUtc = now;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -174,14 +174,14 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null) return null;
 
         var now = DateTime.UtcNow;
-        if (account.LastPasswordResetEmailSentAtUtc is { } lastSentAt &&
+        if (account.LastPasswordResetEmailRequestedAtUtc is { } lastSentAt &&
             lastSentAt > now - EmailActionCooldown)
             return null;
 
         var token = CreateOpaqueToken();
         account.PasswordResetTokenHash = HashToken(token);
         account.PasswordResetExpiresAtUtc = now.AddHours(1);
-        account.LastPasswordResetEmailSentAtUtc = now;
+        account.LastPasswordResetEmailRequestedAtUtc = now;
         try
         {
             await db.SaveChangesAsync(ct);
