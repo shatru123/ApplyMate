@@ -598,6 +598,16 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
     public static string GetAuthVersion(string passwordHash) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? ""))).ToLowerInvariant();
 
+    public static string GetAuthVersion(UserAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        var securityState = $"{account.PasswordHash}|mfa:{account.MfaEnabledAtUtc?.Ticks ?? 0}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(securityState))).ToLowerInvariant();
+    }
+
+    public Task<UserAccount?> GetAccountForAuthenticationAsync(Guid userId, CancellationToken ct) =>
+        db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == userId, ct);
+
     public async Task<string> GenerateExtensionApiKeyAsync(Guid userId, CancellationToken ct)
     {
         var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
