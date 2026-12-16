@@ -29,7 +29,7 @@ public sealed class MfaSecretProtector(IConfiguration configuration)
 
     public bool IsConfigured => GetKey() is not null;
 
-    public string Protect(string plaintext)
+    public string Protect(string plaintext, Guid accountId)
     {
         var key = GetKey() ?? throw new MfaNotConfiguredException();
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
@@ -37,8 +37,9 @@ public sealed class MfaSecretProtector(IConfiguration configuration)
         var ciphertext = new byte[plaintextBytes.Length];
         var tag = new byte[TagSize];
 
+        var associatedData = Encoding.ASCII.GetBytes(accountId.ToString("N"));
         using (var aes = new AesGcm(key, TagSize))
-            aes.Encrypt(nonce, plaintextBytes, ciphertext, tag, [FormatVersion]);
+            aes.Encrypt(nonce, plaintextBytes, ciphertext, tag, associatedData);
 
         var envelope = new byte[1 + NonceSize + TagSize + ciphertext.Length];
         envelope[0] = FormatVersion;
@@ -49,7 +50,7 @@ public sealed class MfaSecretProtector(IConfiguration configuration)
         return Convert.ToBase64String(envelope);
     }
 
-    public string Unprotect(string protectedValue)
+    public string Unprotect(string protectedValue, Guid accountId)
     {
         var key = GetKey() ?? throw new MfaNotConfiguredException();
         byte[] envelope;
@@ -70,8 +71,9 @@ public sealed class MfaSecretProtector(IConfiguration configuration)
         var ciphertext = envelope.AsSpan(1 + NonceSize + TagSize);
         var plaintext = new byte[ciphertext.Length];
 
+        var associatedData = Encoding.ASCII.GetBytes(accountId.ToString("N"));
         using (var aes = new AesGcm(key, TagSize))
-            aes.Decrypt(nonce, ciphertext, tag, plaintext, [FormatVersion]);
+            aes.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
 
         try
         {
