@@ -23,13 +23,30 @@ public sealed class UserAccount
     public string NormalizedEmail { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public string? ExtensionApiKeyHash { get; set; }
+    public DateTime? EmailVerifiedAtUtc { get; set; }
+    public string? EmailVerificationTokenHash { get; set; }
+    public DateTime? EmailVerificationExpiresAtUtc { get; set; }
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTime? PasswordResetExpiresAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAtUtc { get; set; }
 }
 
 public sealed record RegisterAccountRequest(string FullName, string Email, string Password);
 public sealed record LoginAccountRequest(string Email, string Password);
-public sealed record CurrentAccountResponse(Guid UserId, Guid WorkspaceId, string Email, string FullName, DateTime CreatedAtUtc);
+public sealed record CurrentAccountResponse(
+    Guid UserId,
+    Guid WorkspaceId,
+    string Email,
+    string FullName,
+    DateTime CreatedAtUtc,
+    DateTime? EmailVerifiedAtUtc);
 
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record DeleteAccountRequest(string CurrentPassword, string ConfirmationPhrase);
+
+public sealed record EmailAddressRequest(string Email);
+public sealed record VerifyEmailRequest(string Token);
+public sealed record ResetPasswordRequest(string Token, string NewPassword);
+public sealed record AccountActionToken(UserAccount Account, string Token);
+public sealed class InvalidAccountTokenException : Exception;
