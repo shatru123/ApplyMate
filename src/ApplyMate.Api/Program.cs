@@ -51,6 +51,7 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
         };
     });
 builder.Services.AddScoped<WorkspaceContext>();
+builder.Services.AddSingleton<MfaSecretProtector>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>
 {
@@ -85,7 +86,8 @@ builder.Services.AddRateLimiter(options =>
                                httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/change") ||
                                httpContext.Request.Path.StartsWithSegments("/api/v1/auth/email") ||
                                httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/forgot") ||
-                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/reset");
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/reset") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/mfa");
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions
