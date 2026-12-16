@@ -225,6 +225,99 @@ export default function SettingsView({
     }
   };
 
+  const handleBeginMfaEnrollment = async (event) => {
+    event.preventDefault();
+    if (!mfaCurrentPassword) {
+      notify("error", "Enter your current password to start MFA setup.");
+      return;
+    }
+
+    setMfaBusy(true);
+    setMfaRecoveryCodes([]);
+    try {
+      const enrollment = await beginMfaEnrollment({ currentPassword: mfaCurrentPassword });
+      setMfaSetup(enrollment);
+      setMfaSetupCode("");
+      notify("info", "Add the ApplyMate key to your authenticator app, then enter its six-digit code.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleEnableMfa = async (event) => {
+    event.preventDefault();
+    setMfaBusy(true);
+    try {
+      const result = await enableMfa(mfaSetupCode.trim());
+      setMfaEnabled(true);
+      setMfaRecoveryCodes(result?.recoveryCodes || []);
+      setMfaRecoveryCodesRemaining(result?.recoveryCodes?.length || 0);
+      setMfaSetup(null);
+      setMfaSetupCode("");
+      setMfaCurrentPassword("");
+      notify("success", "Authenticator MFA is enabled. Save your recovery codes now; they are shown only once.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const getMfaFactorPayload = () => {
+    const value = mfaFactorCode.trim();
+    const isTotp = /^\\d{6}$/.test(value);
+    return {
+      currentPassword: mfaCurrentPassword,
+      code: isTotp ? value : "",
+      recoveryCode: isTotp ? null : value
+    };
+  };
+
+  const handleDisableMfa = async (event) => {
+    event.preventDefault();
+    if (!mfaCurrentPassword || !mfaFactorCode.trim()) {
+      notify("error", "Enter your current password and an authenticator or recovery code.");
+      return;
+    }
+    setMfaBusy(true);
+    try {
+      await disableMfa(getMfaFactorPayload());
+      setMfaEnabled(false);
+      setMfaRecoveryCodesRemaining(0);
+      setMfaCurrentPassword("");
+      setMfaFactorCode("");
+      setMfaRecoveryCodes([]);
+      notify("success", "Authenticator MFA has been disabled.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const handleRotateMfaRecoveryCodes = async (event) => {
+    event.preventDefault();
+    if (!mfaCurrentPassword || !mfaFactorCode.trim()) {
+      notify("error", "Enter your current password and an authenticator or recovery code.");
+      return;
+    }
+    setMfaBusy(true);
+    try {
+      const result = await rotateMfaRecoveryCodes(getMfaFactorPayload());
+      setMfaRecoveryCodes(result?.recoveryCodes || []);
+      setMfaRecoveryCodesRemaining(result?.recoveryCodes?.length || 0);
+      setMfaCurrentPassword("");
+      setMfaFactorCode("");
+      notify("success", "Recovery codes rotated. Save the new codes and discard any previous set.");
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
   const handleDownloadBackup = async () => {
     try {
       await exportWorkspaceBackup();
