@@ -5,29 +5,75 @@ import {
   getAuthStatus,
   getCurrentAccount,
   loginAccount,
-  registerAccount
+  registerAccount,
+  resendEmailVerification,
+  requestPasswordReset,
+  resetPassword,
+  verifyEmail
 } from "../lib/api";
 import WorkspaceShell from "./WorkspaceShell";
 
 export default function AuthGate() {
   const [phase, setPhase] = useState("loading");
   const [authenticationRequired, setAuthenticationRequired] = useState(false);
+  const [emailDeliveryConfigured, setEmailDeliveryConfigured] = useState(true);
   const [account, setAccount] = useState(null);
   const [mode, setMode] = useState("register");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let active = true;
+    const clearActionQuery = () => {
+      window.history.replaceState({}, "", window.location.pathname);
+    };
+
     (async () => {
       try {
+        const params = new URLSearchParams(window.location.search);
+        const verificationToken = params.get("verifyEmail");
+        const passwordResetToken = params.get("resetPassword");
+
+        if (verificationToken) {
+          setAuthenticationRequired(true);
+          try {
+            const current = await verifyEmail(verificationToken);
+            clearActionQuery();
+            if (active && current?.userId) {
+              setAccount(current);
+              setPhase("workspace");
+            }
+          } catch (err) {
+            clearActionQuery();
+            if (active) {
+              setMode("verification");
+              setEmail("");
+              setError(err.message || "This verification link is invalid or expired.");
+              setPhase("auth");
+            }
+          }
+          return;
+        }
+
+        if (passwordResetToken) {
+          setAuthenticationRequired(true);
+          setResetToken(passwordResetToken);
+          setMode("reset");
+          clearActionQuery();
+          if (active) setPhase("auth");
+          return;
+        }
+
         const status = await getAuthStatus();
         if (!active) return;
         setAuthenticationRequired(Boolean(status?.authenticationRequired));
+        setEmailDeliveryConfigured(Boolean(status?.registrationEnabled));
         try {
           const current = await getCurrentAccount();
           if (active && current?.userId) {
@@ -48,25 +94,90 @@ export default function AuthGate() {
     return () => { active = false; };
   }, []);
 
+  const switchMode = (nextMode) => {
+    setError("");
+    setNotice("");
+    setPassword("");
+    setConfirmPassword("");
+    setMode(nextMode);
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     setError("");
+    setNotice("");
+
     if (mode === "register" && password !== confirmPassword) {
       setError("Password and confirmation do not match.");
       return;
     }
+    if (mode === "reset" && password !== confirmPassword) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const payload = mode === "register"
-        ? { fullName: fullName.trim(), email: email.trim(), password }
-        : { email: email.trim(), password };
-      const current = mode === "register"
-        ? await registerAccount(payload)
-        : await loginAccount(payload);
-      setAccount(current);
-      setPhase("workspace");
+      if (mode === "register") {
+        const result = await registerAccount({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          password
+        });
+        setEmail(result?.email || email.trim());
+        setPassword("");
+        setConfirmPassword("");
+        setMode("verification");
+        setNotice(result?.message || "Check your inbox for a verification link.");
+        return;
+      }
+
+      if (mode === "login") {
+        const current = await loginAccount({ email: email.trim(), password });
+        setAccount(current);
+        setPhase("workspace");
+        return;
+      }
+
+      if (mode === "forgot") {
+        const result = await requestPasswordReset(email.trim());
+        setNotice(result?.message || "If a verified account exists for that address, password reset instructions will be sent.");
+        return;
+      }
+
+      if (mode === "reset") {
+        await resetPassword(resetToken, password);
+        setPassword("");
+        setConfirmPassword("");
+        setResetToken("");
+        setMode("login");
+        setNotice("Your password has been reset. Sign in with your new password.");
+      }
     } catch (err) {
-      setError(err.message || "Unable to authenticate.");
+      if (mode === "login" && err.code === "EMAIL_NOT_VERIFIED") {
+        setMode("verification");
+        setNotice("Verify your email address before signing in. You can request a new link below.");
+      } else if (mode === "register" && err.code === "EMAIL_DELIVERY_FAILED") {
+        setMode("verification");
+        setNotice("Your account was created, but the email could not be delivered. Check the mail configuration and request another verification link.");
+      } else {
+        setError(err.message || "Unable to complete the account request.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resendVerification = async (event) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await resendEmailVerification(email.trim());
+      setNotice(result?.message || "If the address belongs to an unverified account, a verification email will be sent.");
+    } catch (err) {
+      setError(err.message || "Unable to request a verification email.");
     } finally {
       setSubmitting(false);
     }
@@ -98,6 +209,14 @@ export default function AuthGate() {
     );
   }
 
+  const headings = {
+    register: "Create your candidate account",
+    login: "Welcome back",
+    verification: "Verify your email address",
+    forgot: "Reset your password",
+    reset: "Choose a new password"
+  };
+
   return (
     <main className="auth-page" data-testid="auth-gate">
       <section className="panel auth-panel" aria-labelledby="auth-heading">
@@ -108,45 +227,89 @@ export default function AuthGate() {
             <p className="hint">Your personal job-search workspace</p>
           </div>
         </div>
-        <h2>{mode === "register" ? "Create your candidate account" : "Welcome back"}</h2>
+        <h2>{headings[mode]}</h2>
         <p className="hint">
-          {mode === "register"
-            ? "Create a private workspace for your resume, skills, job matches and applications."
-            : "Sign in to continue to your candidate workspace."}
+          {mode === "register" && "Create a private workspace for your resume, skills, job matches and applications."}
+          {mode === "login" && "Sign in to continue to your candidate workspace."}
+          {mode === "verification" && "A verified email address is required before your candidate workspace can be opened."}
+          {mode === "forgot" && "Enter the email address on your account. We will send a one-time reset link when a verified account exists."}
+          {mode === "reset" && "Your reset link is valid for one hour and can only be used once."}
         </p>
-        <form className="view-stack" onSubmit={submit}>
-          {mode === "register" && (
+
+        {mode === "register" && !emailDeliveryConfigured && (
+          <p className="warning-text" role="status" data-testid="email-delivery-unavailable">
+            Account registration is temporarily unavailable. Transactional email delivery must be configured by the service administrator.
+          </p>
+        )}
+
+        {mode === "verification" ? (
+          <form className="view-stack" onSubmit={resendVerification}>
             <label className="field">
-              Full name
-              <input className="control" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" required maxLength={200} data-testid="auth-fullname-input" />
+              Email address
+              <input className="control" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} data-testid="auth-email-input" />
             </label>
-          )}
-          <label className="field">
-            Email address
-            <input className="control" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} data-testid="auth-email-input" />
-          </label>
-          <label className="field">
-            Password
-            <input className="control" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={mode === "register" ? 12 : 1} maxLength={256} data-testid="auth-password-input" />
-            {mode === "register" && <span className="hint">Use at least 12 characters.</span>}
-          </label>
+            {notice && <p className="hint" role="status" data-testid="auth-notice">{notice}</p>}
+            {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
+            <button className="btn" type="submit" disabled={submitting || !email.trim() || !emailDeliveryConfigured} data-testid="resend-verification-btn">
+              {submitting ? "Please wait…" : "Resend verification email"}
+            </button>
+          </form>
+        ) : (
+          <form className="view-stack" onSubmit={submit}>
+            {mode === "register" && (
+              <label className="field">
+                Full name
+                <input className="control" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" required maxLength={200} data-testid="auth-fullname-input" />
+              </label>
+            )}
+            {mode !== "reset" && (
+              <label className="field">
+                Email address
+                <input className="control" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} data-testid="auth-email-input" />
+              </label>
+            )}
+            {mode === "register" || mode === "login" || mode === "reset" ? (
+              <>
+                <label className="field">
+                  {mode === "reset" ? "New password" : "Password"}
+                  <input className="control" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={256} data-testid="auth-password-input" />
+                  {mode !== "login" && <span className="hint">Use at least 12 characters.</span>}
+                </label>
+                {(mode === "register" || mode === "reset") && (
+                  <label className="field">
+                    Confirm password
+                    <input className="control" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required minLength={12} maxLength={256} data-testid="auth-confirm-password-input" />
+                  </label>
+                )}
+              </>
+            ) : null}
+            {notice && <p className="hint" role="status" data-testid="auth-notice">{notice}</p>}
+            {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
+            <button className="btn" type="submit" disabled={submitting || ((mode === "register" || mode === "forgot") && !emailDeliveryConfigured)} data-testid="auth-submit-btn">
+              {submitting ? "Please wait…" : mode === "register" ? "Create account" : mode === "login" ? "Sign in" : mode === "forgot" ? "Send reset link" : "Reset password"}
+            </button>
+          </form>
+        )}
+
+        <div className="auth-switch">
           {mode === "register" && (
-            <label className="field">
-              Confirm password
-              <input className="control" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required minLength={12} maxLength={256} data-testid="auth-confirm-password-input" />
-            </label>
+            <>Already have an account?{" "}
+              <button className="link-button" type="button" onClick={() => switchMode("login")} data-testid="auth-mode-switch">Sign in</button>
+            </>
           )}
-          {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
-          <button className="btn" type="submit" disabled={submitting} data-testid="auth-submit-btn">
-            {submitting ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}
-          </button>
-        </form>
-        <p className="auth-switch">
-          {mode === "register" ? "Already have an account?" : "New to ApplyMate?"}{" "}
-          <button className="link-button" type="button" onClick={() => { setError(""); setConfirmPassword(""); setMode(mode === "register" ? "login" : "register"); }} data-testid="auth-mode-switch">
-            {mode === "register" ? "Sign in" : "Create an account"}
-          </button>
-        </p>
+          {mode === "login" && (
+            <>
+              <p>New to ApplyMate?{" "}
+                <button className="link-button" type="button" onClick={() => switchMode("register")} data-testid="auth-mode-switch">Create an account</button>
+              </p>
+              <button className="link-button" type="button" onClick={() => switchMode("forgot")} data-testid="forgot-password-link">Forgot password?</button>
+              <button className="link-button" type="button" onClick={() => switchMode("verification")} data-testid="verification-mode-link">Resend verification email</button>
+            </>
+          )}
+          {(mode === "verification" || mode === "forgot" || mode === "reset") && (
+            <button className="link-button" type="button" onClick={() => switchMode("login")} data-testid="back-to-login-link">Back to sign in</button>
+          )}
+        </div>
         <p className="hint auth-footnote">
           Your candidate profile, resumes, discovered jobs and application records are stored in a workspace isolated from other accounts.
         </p>

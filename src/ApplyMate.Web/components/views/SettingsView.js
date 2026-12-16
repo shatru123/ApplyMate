@@ -511,6 +511,7 @@ export default function SettingsView({
           {account ? (
             <div className="info-box" data-testid="signed-in-account-box">
               <strong>Signed-in Account:</strong> {account.email}
+              <div className="subtle small-text">Email status: {account.emailVerifiedAtUtc ? "Verified" : "Pending verification"}</div>
               <div className="subtle small-text">Workspace ID: {account.workspaceId}</div>
             </div>
           ) : (

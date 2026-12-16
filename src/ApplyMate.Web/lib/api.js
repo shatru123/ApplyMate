@@ -239,6 +239,22 @@ export const logoutAccount = () => apiFetch("/api/v1/auth/logout", { method: "PO
 export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
 export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
 export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
+export const verifyEmail = (token) => apiFetch("/api/v1/auth/email/verify", {
+  method: "POST",
+  body: JSON.stringify({ token })
+});
+export const resendEmailVerification = (email) => apiFetch("/api/v1/auth/email/verification/resend", {
+  method: "POST",
+  body: JSON.stringify({ email })
+});
+export const requestPasswordReset = (email) => apiFetch("/api/v1/auth/password/forgot", {
+  method: "POST",
+  body: JSON.stringify({ email })
+});
+export const resetPassword = (token, newPassword) => apiFetch("/api/v1/auth/password/reset", {
+  method: "POST",
+  body: JSON.stringify({ token, newPassword })
+});
 export const changePassword = (payload) => apiFetch("/api/v1/auth/password/change", {
   method: "POST",
   body: JSON.stringify(payload)

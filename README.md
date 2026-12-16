@@ -8,7 +8,7 @@ Human review and explicit approval are mandatory across every workflow: ApplyMat
 
 ## Key Capabilities
 
-- **Candidate Accounts & Isolated Workspaces**: Email/password registration, HTTP-only session cookies, CSRF-protected writes, per-workspace EF Core query filters, isolated candidate data, one-time generated extension keys stored as hashes, and password change with revocation of older browser sessions and extension keys.
+- **Candidate Accounts & Isolated Workspaces**: Email/password registration with mandatory email verification, HTTP-only session cookies, CSRF-protected writes, per-workspace EF Core query filters, isolated candidate data, one-time generated extension keys stored as hashes, secure password change/recovery, and session/key revocation.
 - **Candidate Profile & Verification Queue**: Structured editing for contact links, summary, experience, skills, employment history, education, projects, achievements, certifications, work authorization, preferences, and voluntary compensation — with completeness scoring and a pending AI suggestions approval queue.
 - **Resume Version Management & Tailored Exports**: PDF and DOCX upload (magic-byte verified, path-safe local storage outside web roots), layout-aware text extraction, Gemini or deterministic parsing, version tracking, vacancy-grounded tailored resume generation, markdown editing, and ATS-friendly **PDF** and **DOCX** export.
 - **Google Gemini Interactions API Integration**: Server-side HTTP client targeting `/v1/interactions` (`gemini-4-hydrogen` default, configurable via `GEMINI_MODEL`), JSON-schema structured outputs, controlled retries, categorized error diagnostics, and PII-free token usage telemetry.
@@ -104,11 +104,22 @@ ApplyMate/
 
 ---
 
+
+## Account Email Verification & Password Recovery
+
+- Candidate registration creates an inactive account and sends an email-verification link. Candidate workspace endpoints and sign-in remain unavailable until that link is verified.
+- Verification links are single-use, stored only as SHA-256 hashes, and expire after 24 hours. **Settings are not needed to resend:** the sign-in screen has a Resend verification action.
+- Password-reset requests return the same public response for known and unknown email addresses. Reset links are single-use, stored as hashes, and expire after one hour.
+- A successful password reset changes the password hash, revokes the workspace Chrome extension key, and invalidates previously issued browser sessions.
+- Configure `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS` (a sender/domain verified in Resend), and `EMAIL_PUBLIC_BASE_URL` in the API environment. The API sends transactional mail through Resend; the key stays server-side. Use the public dashboard URL without a path, for example `https://applymate.example`.
+- For local development, point `EMAIL_PUBLIC_BASE_URL` to `http://localhost:3000`. An email provider and verified sender are still required to receive the actual link; registration is deliberately not auto-verified when mail delivery is unavailable.
+
 ## Database Setup & EF Core Migrations
 
 Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Persistence/Migrations/`:
 - `20261212150803_InitialMvpSchema`
 - `20261212150954_FullPlatformSchema`
+- `20261216145000_EmailVerificationAndPasswordRecovery`
 
 On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines legacy MVP databases without discarding existing rows, applies EF migrations, provisions workspace ownership columns and account tables, and seeds a compatibility local workspace. Existing single-user rows are assigned to that local workspace.
 
@@ -236,6 +247,6 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 - **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs. Use `GET /api/v1/jobs/providers` (or the Discover Jobs badges) to inspect live provider readiness.
 - **Account Lifecycle & Deletion**: Authenticated candidates can update passwords (`POST /api/v1/auth/password`) or permanently delete their account and workspace (`POST /api/v1/auth/delete` with current password and `DELETE MY ACCOUNT`).
 - **Authentication Deployment Mode**: Compose defaults to the legacy local workspace for backward compatibility. Set `APPLYMATE_REQUIRE_AUTHENTICATION=true` and configure `APPLYMATE_WEB_ORIGIN` for shared or internet-facing deployments. Put the API and dashboard behind HTTPS, use strong database credentials, and restrict CORS to the exact dashboard and extension origins.
-- **Account Verification Scope**: Candidate accounts use password hashing and isolated workspaces, but this release does not include email ownership verification, password reset, MFA, or employer KYC. Add those controls before positioning the service as a regulated identity-verification product.
+- **Account Verification Scope**: Candidate email ownership is verified before workspace access, and one-time password recovery is supported. MFA and employer KYC are not included. Do not position this as a regulated identity-verification product.
 - **Scheduled Discovery**: Periodic discovery runs inside the API process. Use one API replica unless a distributed scheduler/lease is added; multiple replicas may run duplicate sync cycles.
 - **Human Verification Required**: AI outputs (parsed fields, suggestions, cover letters, screening drafts, interview feedback) may contain gaps or uncertainties and must be reviewed before use.

@@ -52,6 +52,10 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
     });
 builder.Services.AddScoped<WorkspaceContext>();
 builder.Services.AddScoped<AccountService>();
+builder.Services.AddHttpClient<IEmailSender, ResendEmailSender>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
@@ -78,7 +82,10 @@ builder.Services.AddRateLimiter(options =>
         var key = httpContext.Connection.RemoteIpAddress?.ToString() ?? "local";
         var isAuthentication = httpContext.Request.Path.StartsWithSegments("/api/v1/auth/login") ||
                                httpContext.Request.Path.StartsWithSegments("/api/v1/auth/register") ||
-                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/change");
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/change") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/email") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/forgot") ||
+                               httpContext.Request.Path.StartsWithSegments("/api/v1/auth/password/reset");
         return RateLimitPartition.GetFixedWindowLimiter(
             key,
             _ => new FixedWindowRateLimiterOptions

@@ -18,11 +18,9 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
         const body = JSON.parse(options.body || "{}");
         return createJsonResponse(
           {
-            userId: "user-123",
-            workspaceId: "ws-123",
             email: body.email,
-            fullName: body.fullName,
-            createdAtUtc: "2026-12-15T10:00:00Z"
+            verificationRequired: true,
+            message: "Check your inbox to verify your email address."
           },
           201
         );
@@ -60,13 +58,51 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     fireEvent.click(screen.getByTestId("auth-submit-btn"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("sign-out-btn")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Verify your email address" })).toBeInTheDocument();
+      expect(screen.getByTestId("resend-verification-btn")).toBeInTheDocument();
+      expect(screen.queryByTestId("sign-out-btn")).not.toBeInTheDocument();
       expect(
         fetchMock.mock.calls.some(
           ([u, o]) => String(u).endsWith("/api/v1/auth/register") && o?.method === "POST"
         )
       ).toBe(true);
     });
+  });
+
+
+  it("requests a password reset without exposing account existence", async () => {
+    const fetchMock = setupDefaultFetchMock((url, method) => {
+      if (url === "/api/v1/auth/status" && method === "GET") {
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true });
+      }
+      if (url === "/api/v1/auth/me" && method === "GET") {
+        return createJsonResponse({ authenticated: false });
+      }
+      if (url === "/api/v1/auth/password/forgot" && method === "POST") {
+        return createJsonResponse({
+          message: "If a verified account exists for that address, password reset instructions will be sent."
+        }, 202);
+      }
+      return undefined;
+    });
+
+    render(<AuthGate />);
+    await waitFor(() => expect(screen.getByTestId("auth-gate")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("auth-mode-switch"));
+    fireEvent.click(screen.getByTestId("forgot-password-link"));
+    fireEvent.change(screen.getByTestId("auth-email-input"), {
+      target: { value: "candidate@example.com" }
+    });
+    fireEvent.click(screen.getByTestId("auth-submit-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-notice")).toHaveTextContent(/if a verified account exists/i);
+    });
+    const call = fetchMock.mock.calls.find(([url, options]) =>
+      String(url).endsWith("/api/v1/auth/password/forgot") && options?.method === "POST"
+    );
+    expect(call).toBeDefined();
+    expect(JSON.parse(call[1].body)).toEqual({ email: "candidate@example.com" });
   });
 
   it("renders signed-in account info and permanently deletes account with confirmation", async () => {

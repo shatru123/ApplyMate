@@ -19,7 +19,11 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
             path.StartsWithSegments("/api/v1/auth/register") ||
             path.StartsWithSegments("/api/v1/auth/login") ||
             path.StartsWithSegments("/api/v1/auth/logout") ||
-            path.StartsWithSegments("/api/v1/auth/status");
+            path.StartsWithSegments("/api/v1/auth/status") ||
+            path.StartsWithSegments("/api/v1/auth/email/verification/resend") ||
+            path.StartsWithSegments("/api/v1/auth/email/verify") ||
+            path.StartsWithSegments("/api/v1/auth/password/forgot") ||
+            path.StartsWithSegments("/api/v1/auth/password/reset");
 
         var requireAuthentication = configuration.GetValue<bool?>("Security:RequireAuthentication")
             ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
@@ -48,6 +52,17 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
                 await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
                     "Your sign-in session is no longer valid. Please sign in again.",
                     "SESSION_REVOKED",
+                    context.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? context.TraceIdentifier));
+                return;
+            }
+
+            if (account.EmailVerifiedAtUtc is null)
+            {
+                await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "Verify your email address before accessing your workspace.",
+                    "EMAIL_NOT_VERIFIED",
                     context.Items[CorrelationIdMiddleware.HeaderName]?.ToString() ?? context.TraceIdentifier));
                 return;
             }

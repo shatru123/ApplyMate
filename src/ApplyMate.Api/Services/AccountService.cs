@@ -12,7 +12,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         @"^[^\s@]+@[^\s@]+\.[^\s@]+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    public async Task<(UserAccount Account, CandidateProfile Profile)> RegisterAsync(
+    public async Task<(UserAccount Account, CandidateProfile Profile, string VerificationToken)> RegisterAsync(
         RegisterAccountRequest request,
         CancellationToken ct)
     {
@@ -35,6 +35,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             Name = $"{request.FullName.Trim()}'s Workspace",
             CreatedAtUtc = DateTime.UtcNow
         };
+        var verificationToken = CreateOpaqueToken();
+        var now = DateTime.UtcNow;
         var account = new UserAccount
         {
             Id = Guid.NewGuid(),
@@ -42,7 +44,9 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             Email = email,
             NormalizedEmail = normalizedEmail,
             PasswordHash = HashPassword(request.Password),
-            CreatedAtUtc = DateTime.UtcNow
+            EmailVerificationTokenHash = HashToken(verificationToken),
+            EmailVerificationExpiresAtUtc = now.AddHours(24),
+            CreatedAtUtc = now
         };
 
         workspaceContext.UseWorkspace(workspace.Id);
@@ -65,7 +69,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             UpdatedAtUtc = DateTime.UtcNow
         });
         await db.SaveChangesAsync(ct);
-        return (account, profile);
+        return (account, profile, verificationToken);
     }
 
     public async Task<UserAccount?> AuthenticateAsync(LoginAccountRequest request, CancellationToken ct)
@@ -94,8 +98,112 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             account.WorkspaceId,
             account.Email,
             profile?.FullName ?? "",
-            account.CreatedAtUtc);
+            account.CreatedAtUtc,
+            account.EmailVerifiedAtUtc);
     }
+
+
+    public async Task<AccountActionToken?> CreateEmailVerificationTokenAsync(string email, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+        var account = await db.UserAccounts.FirstOrDefaultAsync(
+            x => x.NormalizedEmail == normalizedEmail && x.EmailVerifiedAtUtc == null, ct);
+        if (account is null) return null;
+
+        var token = CreateOpaqueToken();
+        account.EmailVerificationTokenHash = HashToken(token);
+        account.EmailVerificationExpiresAtUtc = DateTime.UtcNow.AddHours(24);
+        await db.SaveChangesAsync(ct);
+        return new AccountActionToken(account, token);
+    }
+
+    public async Task<UserAccount> VerifyEmailAsync(string token, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidAccountTokenException();
+
+        var tokenHash = HashToken(token);
+        var now = DateTime.UtcNow;
+        var account = await db.UserAccounts.FirstOrDefaultAsync(
+            x => x.EmailVerificationTokenHash == tokenHash &&
+                 x.EmailVerificationExpiresAtUtc > now &&
+                 x.EmailVerifiedAtUtc == null, ct);
+
+        if (account is null) throw new InvalidAccountTokenException();
+
+        account.EmailVerifiedAtUtc = now;
+        account.EmailVerificationTokenHash = null;
+        account.EmailVerificationExpiresAtUtc = null;
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidAccountTokenException();
+        }
+
+        return account;
+    }
+
+    public async Task<AccountActionToken?> CreatePasswordResetTokenAsync(string email, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+        var account = await db.UserAccounts.FirstOrDefaultAsync(
+            x => x.NormalizedEmail == normalizedEmail && x.EmailVerifiedAtUtc != null, ct);
+        if (account is null) return null;
+
+        var token = CreateOpaqueToken();
+        account.PasswordResetTokenHash = HashToken(token);
+        account.PasswordResetExpiresAtUtc = DateTime.UtcNow.AddHours(1);
+        await db.SaveChangesAsync(ct);
+        return new AccountActionToken(account, token);
+    }
+
+    public async Task ResetPasswordAsync(string token, string newPassword, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidAccountTokenException();
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 12 || newPassword.Length > 256)
+            throw new ArgumentException("New password must contain between 12 and 256 characters.");
+
+        var tokenHash = HashToken(token);
+        var now = DateTime.UtcNow;
+        var account = await db.UserAccounts.FirstOrDefaultAsync(
+            x => x.PasswordResetTokenHash == tokenHash &&
+                 x.PasswordResetExpiresAtUtc > now &&
+                 x.EmailVerifiedAtUtc != null, ct);
+
+        if (account is null) throw new InvalidAccountTokenException();
+        if (VerifyPassword(newPassword, account.PasswordHash))
+            throw new ArgumentException("Choose a password that is different from your current password.");
+
+        account.PasswordHash = HashPassword(newPassword);
+        account.PasswordResetTokenHash = null;
+        account.PasswordResetExpiresAtUtc = null;
+        account.ExtensionApiKeyHash = null;
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidAccountTokenException();
+        }
+    }
+
+    private static string CreateOpaqueToken() =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+    private static string HashToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
     public async Task<UserAccount> ChangePasswordAsync(
         Guid userId,
