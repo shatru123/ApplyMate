@@ -113,6 +113,7 @@ public sealed class AppDbContext : DbContext
             e.Property(x => x.LastPasswordResetEmailRequestedAtUtc).IsConcurrencyToken();
             e.Property(x => x.MfaSecretProtected).HasMaxLength(2000);
             e.Property(x => x.MfaPendingSecretProtected).HasMaxLength(2000).IsConcurrencyToken();
+            e.Property(x => x.MfaSessionVersion).IsConcurrencyToken();
             e.Property(x => x.MfaRecoveryCodeHashesJson).HasMaxLength(2000).IsRequired().IsConcurrencyToken();
             e.Property(x => x.MfaLastAcceptedTotpStep).IsConcurrencyToken();
             e.Property(x => x.MfaFailedAttempts).IsConcurrencyToken();
