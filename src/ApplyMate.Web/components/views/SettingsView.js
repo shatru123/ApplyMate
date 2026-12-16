@@ -2,9 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  beginMfaEnrollment,
   changePassword,
   createExtensionApiKey,
   deleteAccount,
+  disableMfa,
+  enableMfa,
+  getAuthStatus,
+  getCurrentAccount,
   exportWorkspaceBackup,
   formatDateTime,
   getSecurityInfo,
@@ -12,6 +17,7 @@ import {
   getStoredApiKey,
   importWorkspaceBackup,
   resetWorkspace,
+  rotateMfaRecoveryCodes,
   runRetentionCleanup,
   setStoredApiKey,
   updateSettings
@@ -55,6 +61,16 @@ export default function SettingsView({
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
 
+  const [mfaAvailable, setMfaAvailable] = useState(false);
+  const [mfaEnabled, setMfaEnabled] = useState(Boolean(account?.mfaEnabled));
+  const [mfaRecoveryCodesRemaining, setMfaRecoveryCodesRemaining] = useState(account?.mfaRecoveryCodesRemaining || 0);
+  const [mfaCurrentPassword, setMfaCurrentPassword] = useState("");
+  const [mfaSetup, setMfaSetup] = useState(null);
+  const [mfaSetupCode, setMfaSetupCode] = useState("");
+  const [mfaFactorCode, setMfaFactorCode] = useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState([]);
+  const [mfaBusy, setMfaBusy] = useState(false);
+
   const [restoreJsonText, setRestoreJsonText] = useState("");
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
@@ -73,12 +89,19 @@ export default function SettingsView({
     setLoading(true);
     setError("");
     try {
-      const [s, sec] = await Promise.all([
+      const [s, sec, authStatus, currentAccount] = await Promise.all([
         getSettings(),
-        getSecurityInfo().catch(() => null)
+        getSecurityInfo().catch(() => null),
+        getAuthStatus().catch(() => null),
+        account ? getCurrentAccount().catch(() => null) : Promise.resolve(null)
       ]);
       setSettings(s);
       setSecurityInfo(sec);
+      setMfaAvailable(Boolean(authStatus?.mfaAvailable));
+      setMfaEnabled(Boolean(currentAccount?.mfaEnabled ?? account?.mfaEnabled));
+      setMfaRecoveryCodesRemaining(
+        Number(currentAccount?.mfaRecoveryCodesRemaining ?? account?.mfaRecoveryCodesRemaining ?? 0)
+      );
       if (s?.matchingWeights) {
         setWeights(s.matchingWeights);
       }
@@ -95,7 +118,7 @@ export default function SettingsView({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [account]);
 
   useEffect(() => {
     loadSettingsAndSecurity();
