@@ -45,7 +45,7 @@ public sealed class WorkspaceResolutionMiddleware(RequestDelegate next, IConfigu
 
             if (account is null ||
                 account.WorkspaceId != claimedWorkspaceId ||
-                !string.Equals(claimedVersion, AccountService.GetAuthVersion(account.PasswordHash), StringComparison.Ordinal))
+                !string.Equals(claimedVersion, AccountService.GetAuthVersion(account), StringComparison.Ordinal))
             {
                 await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
