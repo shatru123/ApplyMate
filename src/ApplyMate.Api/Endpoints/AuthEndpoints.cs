@@ -13,7 +13,8 @@ public static class AuthEndpoints
         group.MapGet("/status", (
             IConfiguration configuration,
             IHostEnvironment environment,
-            IEmailSender emailSender) =>
+            IEmailSender emailSender,
+            MfaSecretProtector mfaSecretProtector) =>
         {
             var required = configuration.GetValue<bool?>("Security:RequireAuthentication")
                 ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
@@ -22,7 +23,8 @@ public static class AuthEndpoints
                 authenticationRequired = required,
                 registrationEnabled = emailSender.IsConfigured,
                 emailVerificationRequired = true,
-                passwordRecoveryEnabled = emailSender.IsConfigured
+                passwordRecoveryEnabled = emailSender.IsConfigured,
+                mfaAvailable = mfaSecretProtector.IsConfigured
             });
         }).AllowAnonymous();
 
@@ -92,6 +94,19 @@ public static class AuthEndpoints
             if (account.EmailVerifiedAtUtc is null)
                 return Results.Json(new { error = "Verify your email address before signing in.", code = "EMAIL_NOT_VERIFIED" },
                     statusCode: StatusCodes.Status403Forbidden);
+
+            if (account.MfaEnabledAtUtc is not null)
+            {
+                var mfaResult = await accounts.VerifyMfaForLoginAsync(
+                    account.Id, request.TotpCode, request.RecoveryCode, ct);
+                if (mfaResult != MfaVerificationResult.Valid)
+                    return MfaFailure(mfaResult);
+            }
+            else
+            {
+                await accounts.RecordSuccessfulLoginAsync(account.Id, ct);
+            }
+
             await SignInAsync(context, account);
             return Results.Ok(await accounts.GetCurrentAsync(account.Id, ct));
         }).AllowAnonymous();
@@ -232,6 +247,115 @@ public static class AuthEndpoints
             }
         });
 
+        group.MapPost("/mfa/enroll", async (
+            MfaEnrollmentRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await accounts.BeginMfaEnrollmentAsync(userId, request.CurrentPassword, ct));
+            }
+            catch (InvalidCurrentPasswordException)
+            {
+                return Results.BadRequest(new { error = "Current password is incorrect.", code = "CURRENT_PASSWORD_INVALID" });
+            }
+            catch (MfaNotConfiguredException ex)
+            {
+                return Results.Json(new { error = ex.Message, code = "MFA_NOT_CONFIGURED" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message, code = "MFA_ALREADY_ENABLED" });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+        });
+
+        group.MapPost("/mfa/enable", async (
+            MfaEnableRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await accounts.ConfirmMfaEnrollmentAsync(userId, request.Code, ct));
+            }
+            catch (InvalidMfaCodeException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "MFA_INVALID_CODE" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message, code = "MFA_ALREADY_ENABLED" });
+            }
+            catch (MfaNotConfiguredException ex)
+            {
+                return Results.Json(new { error = ex.Message, code = "MFA_NOT_CONFIGURED" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        });
+
+        group.MapPost("/mfa/disable", async (
+            MfaFactorRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            try
+            {
+                await accounts.DisableMfaAsync(userId, request, ct);
+                return Results.NoContent();
+            }
+            catch (InvalidCurrentPasswordException)
+            {
+                return Results.BadRequest(new { error = "Current password is incorrect.", code = "CURRENT_PASSWORD_INVALID" });
+            }
+            catch (MfaAuthenticationException ex)
+            {
+                return MfaFailure(ex.Result);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+        });
+
+        group.MapPost("/mfa/recovery-codes/rotate", async (
+            MfaFactorRequest request,
+            ClaimsPrincipal principal,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            var rawId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(rawId, out var userId)) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await accounts.RegenerateMfaRecoveryCodesAsync(userId, request, ct));
+            }
+            catch (InvalidCurrentPasswordException)
+            {
+                return Results.BadRequest(new { error = "Current password is incorrect.", code = "CURRENT_PASSWORD_INVALID" });
+            }
+            catch (MfaAuthenticationException ex)
+            {
+                return MfaFailure(ex.Result);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
+            }
+        });
+
         group.MapPost("/logout", async (HttpContext context) =>
         {
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -283,6 +407,19 @@ public static class AuthEndpoints
         return app;
     }
 
+
+    private static IResult MfaFailure(MfaVerificationResult result) => result switch
+    {
+        MfaVerificationResult.Required => Results.Json(
+            new { error = "Enter the six-digit authenticator code or an unused recovery code.", code = "MFA_REQUIRED" },
+            statusCode: StatusCodes.Status401Unauthorized),
+        MfaVerificationResult.Locked => Results.Json(
+            new { error = "Too many invalid authenticator attempts. Try again in 10 minutes.", code = "MFA_LOCKED" },
+            statusCode: StatusCodes.Status429TooManyRequests),
+        _ => Results.Json(
+            new { error = "The authenticator or recovery code is invalid or has already been used.", code = "MFA_INVALID" },
+            statusCode: StatusCodes.Status401Unauthorized)
+    };
 
     private static string BuildActionUrl(IConfiguration configuration, string parameter, string token)
     {
