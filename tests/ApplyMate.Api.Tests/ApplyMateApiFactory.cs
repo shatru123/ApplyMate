@@ -45,6 +45,8 @@ public sealed class ApplyMateApiFactory : WebApplicationFactory<Program>
             };
             if (!settings.ContainsKey("Email:PublicBaseUrl"))
                 settings["Email:PublicBaseUrl"] = "http://localhost:3000";
+            if (!settings.ContainsKey("Mfa:EncryptionKeyBase64"))
+                settings["Mfa:EncryptionKeyBase64"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
             config.AddInMemoryCollection(settings);
         });
 
