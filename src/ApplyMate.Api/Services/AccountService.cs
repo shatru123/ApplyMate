@@ -270,7 +270,16 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             account.MfaPendingExpiresAtUtc <= DateTime.UtcNow)
             throw new InvalidMfaCodeException("Authenticator setup expired. Start enrollment again.");
 
-        var secret = mfaSecretProtector.Unprotect(account.MfaPendingSecretProtected, account.Id);
+        string secret;
+        try
+        {
+            secret = mfaSecretProtector.Unprotect(account.MfaPendingSecretProtected, account.Id);
+        }
+        catch (Exception ex) when (ex is MfaNotConfiguredException or CryptographicException)
+        {
+            throw new MfaSecretUnavailableException();
+        }
+
         if (!TotpAuthenticator.TryValidateCode(secret, code, DateTimeOffset.UtcNow, null, out var acceptedStep))
             throw new InvalidMfaCodeException("The authenticator code is invalid. Check your device clock and try again.");
 
@@ -407,19 +416,21 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         var accepted = false;
         if (hasTotp)
         {
+            string secret;
             try
             {
-                var secret = mfaSecretProtector.Unprotect(account.MfaSecretProtected, account.Id);
-                if (TotpAuthenticator.TryValidateCode(
-                    secret, totpCode, DateTimeOffset.UtcNow, account.MfaLastAcceptedTotpStep, out var step))
-                {
-                    account.MfaLastAcceptedTotpStep = step;
-                    accepted = true;
-                }
+                secret = mfaSecretProtector.Unprotect(account.MfaSecretProtected, account.Id);
             }
-            catch (CryptographicException)
+            catch (Exception ex) when (ex is MfaNotConfiguredException or CryptographicException)
             {
-                accepted = false;
+                throw new MfaSecretUnavailableException();
+            }
+
+            if (TotpAuthenticator.TryValidateCode(
+                secret, totpCode, DateTimeOffset.UtcNow, account.MfaLastAcceptedTotpStep, out var step))
+            {
+                account.MfaLastAcceptedTotpStep = step;
+                accepted = true;
             }
         }
         else if (hasRecovery)
