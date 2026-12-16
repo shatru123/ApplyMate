@@ -128,7 +128,6 @@ public sealed class AccountWorkspaceTests
         var register = await primaryDevice.PostAsJsonAsync("/api/v1/auth/register",
             new RegisterAccountRequest("Password Candidate", "password@example.com", oldPassword));
         Assert.Equal(HttpStatusCode.Created, register.StatusCode);
-        await VerifyRegisteredAccountAsync(factory, authenticated, "short@example.com");
         await VerifyRegisteredAccountAsync(factory, primaryDevice, "password@example.com");
 
         var secondaryLogin = await secondaryDevice.PostAsJsonAsync("/api/v1/auth/login",
@@ -192,6 +191,7 @@ public sealed class AccountWorkspaceTests
         var register = await authenticated.PostAsJsonAsync("/api/v1/auth/register",
             new RegisterAccountRequest("Short Password Candidate", "short@example.com", "Candidate-old-password-2026"));
         Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+        await VerifyRegisteredAccountAsync(factory, authenticated, "short@example.com");
 
         var shortPassword = await authenticated.PostAsJsonAsync("/api/v1/auth/password/change",
             new ChangePasswordRequest("Candidate-old-password-2026", "short"));
@@ -219,13 +219,11 @@ public sealed class AccountWorkspaceTests
             var regA = await clientA.PostAsJsonAsync("/api/v1/auth/register",
                 new RegisterAccountRequest("Alpha User", "alpha-reset@example.com", "Alpha-Reset-Pass-2026!"));
             Assert.Equal(HttpStatusCode.Created, regA.StatusCode);
-            await VerifyRegisteredAccountAsync(factory, clientA, "delete-target@example.com");
             await VerifyRegisteredAccountAsync(factory, clientA, "alpha-reset@example.com");
 
             var regB = await clientB.PostAsJsonAsync("/api/v1/auth/register",
                 new RegisterAccountRequest("Beta User", "beta-reset@example.com", "Beta-Reset-Pass-2026!"));
             Assert.Equal(HttpStatusCode.Created, regB.StatusCode);
-            await VerifyRegisteredAccountAsync(factory, clientB, "keep-user@example.com");
             await VerifyRegisteredAccountAsync(factory, clientB, "beta-reset@example.com");
 
             var pdfA = ProfileAndResumeTests.BuildSamplePdfBytes("Alpha User", "Skills: C#, PostgreSQL");
@@ -302,10 +300,12 @@ public sealed class AccountWorkspaceTests
             var regA = await clientA.PostAsJsonAsync("/api/v1/auth/register",
                 new RegisterAccountRequest("Delete Target", "delete-target@example.com", passA));
             Assert.Equal(HttpStatusCode.Created, regA.StatusCode);
+            await VerifyRegisteredAccountAsync(factory, clientA, "delete-target@example.com");
 
             var regB = await clientB.PostAsJsonAsync("/api/v1/auth/register",
                 new RegisterAccountRequest("Keep User", "keep-user@example.com", "Keep-Account-Pass-2026!"));
             Assert.Equal(HttpStatusCode.Created, regB.StatusCode);
+            await VerifyRegisteredAccountAsync(factory, clientB, "keep-user@example.com");
 
             var pdfA = ProfileAndResumeTests.BuildSamplePdfBytes("Delete Target", "Skills: Go");
             using (var formA = new MultipartFormDataContent())
