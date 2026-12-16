@@ -139,7 +139,7 @@ export default function AuthGate() {
       if (mode === "login") {
         const payload = { email: email.trim(), password };
         if (mfaChallenge && mfaCode.trim()) {
-          if (/^\\d{6}$/.test(mfaCode.trim())) payload.totpCode = mfaCode.trim();
+          if (/^\d{6}$/.test(mfaCode.trim())) payload.totpCode = mfaCode.trim();
           else payload.recoveryCode = mfaCode.trim();
         }
         const current = await loginAccount(payload);
