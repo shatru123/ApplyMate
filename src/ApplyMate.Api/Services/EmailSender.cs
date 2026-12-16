@@ -34,8 +34,9 @@ public sealed class ResendEmailSender(
                 !Uri.TryCreate(PublicBaseUrl, UriKind.Absolute, out var publicUri))
                 return false;
 
-            return !environment.IsProduction() ||
-                   publicUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+            var isHttps = publicUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+            var isHttp = publicUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+            return environment.IsProduction() ? isHttps : isHttps || isHttp;
         }
     }
 
