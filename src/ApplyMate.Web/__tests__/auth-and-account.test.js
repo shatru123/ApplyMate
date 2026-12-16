@@ -18,11 +18,9 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
         const body = JSON.parse(options.body || "{}");
         return createJsonResponse(
           {
-            userId: "user-123",
-            workspaceId: "ws-123",
             email: body.email,
-            fullName: body.fullName,
-            createdAtUtc: "2026-12-15T10:00:00Z"
+            verificationRequired: true,
+            message: "Check your inbox to verify your email address."
           },
           201
         );
@@ -60,7 +58,9 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     fireEvent.click(screen.getByTestId("auth-submit-btn"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("sign-out-btn")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Verify your email address" })).toBeInTheDocument();
+      expect(screen.getByTestId("resend-verification-btn")).toBeInTheDocument();
+      expect(screen.queryByTestId("sign-out-btn")).not.toBeInTheDocument();
       expect(
         fetchMock.mock.calls.some(
           ([u, o]) => String(u).endsWith("/api/v1/auth/register") && o?.method === "POST"
