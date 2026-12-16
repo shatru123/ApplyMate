@@ -150,6 +150,12 @@ public sealed class MfaAuthenticationTests
         const string password = "Mfa-Disable-Password-2026!";
         await RegisterAndVerifyAsync(factory, candidate, email, password);
 
+        using var olderBrowser = NewCookieClient(factory);
+        var priorLogin = await olderBrowser.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginAccountRequest(email, password));
+        Assert.Equal(HttpStatusCode.OK, priorLogin.StatusCode);
+
         var enrollment = await candidate.PostAsJsonAsync(
             "/api/v1/auth/mfa/enroll", new MfaEnrollmentRequest(password));
         var enrollmentPayload = await enrollment.Content.ReadFromJsonAsync<MfaEnrollmentResponse>();
@@ -169,6 +175,11 @@ public sealed class MfaAuthenticationTests
 
         await candidate.PostAsync("/api/v1/auth/logout", null);
         using var anonymous = factory.CreateClient();
+        var currentSessionProfile = await candidate.GetAsync("/api/v1/candidate/profile");
+        Assert.Equal(HttpStatusCode.OK, currentSessionProfile.StatusCode);
+        var previousSessionProfile = await olderBrowser.GetAsync("/api/v1/candidate/profile");
+        Assert.Equal(HttpStatusCode.Unauthorized, previousSessionProfile.StatusCode);
+
         var passwordOnly = await anonymous.PostAsJsonAsync(
             "/api/v1/auth/login",
             new LoginAccountRequest(email, password));
@@ -194,6 +205,7 @@ public sealed class MfaAuthenticationTests
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step - 1),
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step),
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 1)
+            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 2)
         };
         var invalidCodeNumber = 0;
         var invalidCode = "000000";
