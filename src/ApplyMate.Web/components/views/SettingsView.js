@@ -695,6 +695,138 @@ export default function SettingsView({
           </div>
 
           <div className="divider" />
+          <div className="view-stack-sm" data-testid="mfa-settings-section">
+            <h3>Authenticator-app MFA</h3>
+            <p className="hint">
+              Add a second sign-in factor with a compatible authenticator app. Your secret is encrypted before it is stored; recovery codes are shown once and can each be used only once.
+            </p>
+
+            {!account && (
+              <p className="hint">Sign in with a candidate account to configure authenticator MFA.</p>
+            )}
+
+            {account && !mfaAvailable && (
+              <p className="warning-text" role="status" data-testid="mfa-unavailable">
+                MFA is not configured on this server. The administrator must set APPLYMATE_MFA_ENCRYPTION_KEY to a stable Base64-encoded 32-byte key before candidates can enable MFA.
+              </p>
+            )}
+
+            {account && mfaAvailable && !mfaEnabled && !mfaSetup && (
+              <form className="view-stack-sm" onSubmit={handleBeginMfaEnrollment}>
+                <label className="field">
+                  Current password to begin setup
+                  <input
+                    className="control"
+                    type="password"
+                    autoComplete="current-password"
+                    value={mfaCurrentPassword}
+                    onChange={(e) => setMfaCurrentPassword(e.target.value)}
+                    required
+                    maxLength={256}
+                    data-testid="mfa-current-password"
+                  />
+                </label>
+                <button type="submit" className="btn secondary" disabled={mfaBusy || !mfaCurrentPassword} data-testid="mfa-begin-btn">
+                  {mfaBusy ? "Preparing…" : "Set up authenticator app"}
+                </button>
+              </form>
+            )}
+
+            {account && mfaSetup && (
+              <div className="info-box view-stack-sm" data-testid="mfa-enrollment-panel">
+                <strong>1. Add ApplyMate to your authenticator app</strong>
+                <p className="hint">Scan the provisioning URI when your authenticator supports it, or enter this secret manually. This setup expires at {formatDateTime(mfaSetup.expiresAtUtc)}.</p>
+                <label className="field">
+                  Manual setup key
+                  <textarea className="control" rows={2} readOnly value={mfaSetup.manualEntryKey} data-testid="mfa-manual-key" />
+                </label>
+                <p className="small-text">
+                  <a href={mfaSetup.authenticatorUri}>Open authenticator setup link</a>
+                </p>
+                <strong>2. Confirm ownership</strong>
+                <form className="view-stack-sm" onSubmit={handleEnableMfa}>
+                  <label className="field">
+                    Six-digit authenticator code
+                    <input
+                      className="control"
+                      value={mfaSetupCode}
+                      onChange={(e) => setMfaSetupCode(e.target.value)}
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      minLength={6}
+                      maxLength={6}
+                      required
+                      data-testid="mfa-setup-code"
+                    />
+                  </label>
+                  <button type="submit" className="btn" disabled={mfaBusy || !/^\\d{6}$/.test(mfaSetupCode.trim())} data-testid="mfa-enable-btn">
+                    {mfaBusy ? "Verifying…" : "Enable MFA"}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {account && mfaEnabled && (
+              <div className="view-stack-sm" data-testid="mfa-enabled-panel">
+                <p className="success-text" role="status">
+                  Authenticator MFA is enabled. {mfaRecoveryCodesRemaining} recovery codes remain unused.
+                </p>
+                <form className="view-stack-sm" onSubmit={handleRotateMfaRecoveryCodes}>
+                  <label className="field">
+                    Current password
+                    <input
+                      className="control"
+                      type="password"
+                      autoComplete="current-password"
+                      value={mfaCurrentPassword}
+                      onChange={(e) => setMfaCurrentPassword(e.target.value)}
+                      required
+                      maxLength={256}
+                      data-testid="mfa-action-password"
+                    />
+                  </label>
+                  <label className="field">
+                    Authenticator code or unused recovery code
+                    <input
+                      className="control"
+                      value={mfaFactorCode}
+                      onChange={(e) => setMfaFactorCode(e.target.value)}
+                      autoComplete="one-time-code"
+                      maxLength={40}
+                      required
+                      data-testid="mfa-action-code"
+                    />
+                  </label>
+                  <div className="actions">
+                    <button type="submit" className="btn secondary" disabled={mfaBusy || !mfaCurrentPassword || !mfaFactorCode.trim()} data-testid="mfa-rotate-codes-btn">
+                      {mfaBusy ? "Updating…" : "Replace recovery codes"}
+                    </button>
+                    <button type="button" className="btn danger" disabled={mfaBusy || !mfaCurrentPassword || !mfaFactorCode.trim()} onClick={handleDisableMfa} data-testid="mfa-disable-btn">
+                      Disable MFA
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {mfaRecoveryCodes.length > 0 && (
+              <div className="info-box view-stack-sm" data-testid="mfa-recovery-codes">
+                <strong>Save these recovery codes now</strong>
+                <p className="hint">Each code works once. This list will not be displayed again after you leave this screen. Keep it somewhere private and separate from your password.</p>
+                <textarea className="control" rows={6} readOnly value={mfaRecoveryCodes.join("\n")} />
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => navigator.clipboard?.writeText(mfaRecoveryCodes.join("\n")).then(() => notify("success", "Recovery codes copied."), () => notify("error", "Clipboard access was blocked."))}
+                >
+                  Copy recovery codes
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="divider" />
           <div className="view-stack-sm">
             <h3>Change account password</h3>
             <p className="hint">
