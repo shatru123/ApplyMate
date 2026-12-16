@@ -56,7 +56,7 @@ public sealed class AccountEmailSecurityTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var account = await db.UserAccounts.SingleAsync(x => x.NormalizedEmail == "RESEND@EXAMPLE.COM");
-            account.LastEmailVerificationSentAtUtc = DateTime.UtcNow.AddMinutes(-3);
+            account.LastVerificationEmailRequestedAtUtc = DateTime.UtcNow.AddMinutes(-3);
             await db.SaveChangesAsync();
         }
 
@@ -135,7 +135,7 @@ public sealed class AccountEmailSecurityTests
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var account = await db.UserAccounts.SingleAsync(x => x.NormalizedEmail == "RESET-CANDIDATE@EXAMPLE.COM");
-            account.LastPasswordResetEmailSentAtUtc = DateTime.UtcNow.AddMinutes(-3);
+            account.LastPasswordResetEmailRequestedAtUtc = DateTime.UtcNow.AddMinutes(-3);
             await db.SaveChangesAsync();
         }
 
