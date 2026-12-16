@@ -10,11 +10,20 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/v1/auth").WithTags("Authentication");
 
-        group.MapGet("/status", (IConfiguration configuration, IHostEnvironment environment) =>
+        group.MapGet("/status", (
+            IConfiguration configuration,
+            IHostEnvironment environment,
+            IEmailSender emailSender) =>
         {
             var required = configuration.GetValue<bool?>("Security:RequireAuthentication")
                 ?? (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"));
-            return Results.Ok(new { authenticationRequired = required, registrationEnabled = true });
+            return Results.Ok(new
+            {
+                authenticationRequired = required,
+                registrationEnabled = emailSender.IsConfigured,
+                emailVerificationRequired = true,
+                passwordRecoveryEnabled = emailSender.IsConfigured
+            });
         }).AllowAnonymous();
 
         group.MapPost("/extension-key", async (
@@ -166,7 +175,7 @@ public static class AuthEndpoints
                         ct);
                 }
             }
-            catch (Exception ex) when (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested && (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException))
             {
                 // Keep the response identical for known and unknown addresses.
                 logger.LogWarning(ex, "Password reset email could not be delivered.");
