@@ -35,9 +35,7 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
     {
         options.Cookie.Name = "ApplyMate.Auth";
         options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing")
-            ? Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest
-            : Microsoft.AspNetCore.Http.CookieSecurePolicy.Always;
+        options.Cookie.SecurePolicy = AuthenticationCookieSecurityPolicy.Resolve(builder.Environment);
         options.Cookie.SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
         options.SlidingExpiration = true;
         options.ExpireTimeSpan = TimeSpan.FromDays(14);
