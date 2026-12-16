@@ -34,6 +34,7 @@ public sealed class UserAccount
     public string? MfaPendingSecretProtected { get; set; }
     public DateTime? MfaPendingExpiresAtUtc { get; set; }
     public DateTime? MfaEnabledAtUtc { get; set; }
+    public int MfaSessionVersion { get; set; }
     public long? MfaLastAcceptedTotpStep { get; set; }
     public string MfaRecoveryCodeHashesJson { get; set; } = "[]";
     public int MfaFailedAttempts { get; set; }
