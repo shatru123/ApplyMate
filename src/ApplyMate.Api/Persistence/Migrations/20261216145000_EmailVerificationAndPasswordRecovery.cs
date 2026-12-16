@@ -1,13 +1,9 @@
-using ApplyMate.Api;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace ApplyMate.Api.Data.Migrations;
 
-[DbContext(typeof(AppDbContext))]
-[Migration("20261216145000_EmailVerificationAndPasswordRecovery")]
 public partial class EmailVerificationAndPasswordRecovery : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
