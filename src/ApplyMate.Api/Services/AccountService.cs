@@ -288,6 +288,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         account.MfaPendingSecretProtected = null;
         account.MfaPendingExpiresAtUtc = null;
         account.MfaEnabledAtUtc = DateTime.UtcNow;
+        account.MfaSessionVersion = checked(account.MfaSessionVersion + 1);
         account.MfaLastAcceptedTotpStep = acceptedStep;
         account.MfaRecoveryCodeHashesJson = System.Text.Json.JsonSerializer.Serialize(
             recoveryCodes.Select(HashRecoveryCode).ToArray());
@@ -354,6 +355,7 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         account.MfaPendingSecretProtected = null;
         account.MfaPendingExpiresAtUtc = null;
         account.MfaEnabledAtUtc = null;
+        account.MfaSessionVersion = checked(account.MfaSessionVersion + 1);
         account.MfaLastAcceptedTotpStep = null;
         account.MfaRecoveryCodeHashesJson = "[]";
         account.MfaFailedAttempts = 0;
@@ -601,7 +603,12 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
     public static string GetAuthVersion(UserAccount account)
     {
         ArgumentNullException.ThrowIfNull(account);
-        var securityState = $"{account.PasswordHash}|mfa:{account.MfaEnabledAtUtc?.Ticks ?? 0}";
+        // Preserve existing sessions for candidates who have never changed MFA state.
+        // Each enable/disable transition increments the version so old sessions never revive.
+        if (account.MfaSessionVersion == 0)
+            return GetAuthVersion(account.PasswordHash);
+
+        var securityState = $"{account.PasswordHash}|mfa-session:{account.MfaSessionVersion}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(securityState))).ToLowerInvariant();
     }
 
