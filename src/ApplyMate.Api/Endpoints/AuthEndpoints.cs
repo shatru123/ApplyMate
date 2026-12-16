@@ -97,10 +97,17 @@ public static class AuthEndpoints
 
             if (account.MfaEnabledAtUtc is not null)
             {
-                var mfaResult = await accounts.VerifyMfaForLoginAsync(
-                    account.Id, request.TotpCode, request.RecoveryCode, ct);
-                if (mfaResult != MfaVerificationResult.Valid)
-                    return MfaFailure(mfaResult);
+                try
+                {
+                    var mfaResult = await accounts.VerifyMfaForLoginAsync(
+                        account.Id, request.TotpCode, request.RecoveryCode, ct);
+                    if (mfaResult != MfaVerificationResult.Valid)
+                        return MfaFailure(mfaResult);
+                }
+                catch (MfaSecretUnavailableException ex)
+                {
+                    return MfaSecretUnavailable(ex);
+                }
             }
             else
             {
@@ -293,6 +300,10 @@ public static class AuthEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message, code = "MFA_INVALID_CODE" });
             }
+            catch (MfaSecretUnavailableException ex)
+            {
+                return MfaSecretUnavailable(ex);
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message, code = "MFA_ALREADY_ENABLED" });
@@ -324,6 +335,10 @@ public static class AuthEndpoints
             {
                 return MfaFailure(ex.Result);
             }
+            catch (MfaSecretUnavailableException ex)
+            {
+                return MfaSecretUnavailable(ex);
+            }
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message, code = "VALIDATION_ERROR" });
@@ -349,6 +364,10 @@ public static class AuthEndpoints
             catch (MfaAuthenticationException ex)
             {
                 return MfaFailure(ex.Result);
+            }
+            catch (MfaSecretUnavailableException ex)
+            {
+                return MfaSecretUnavailable(ex);
             }
             catch (ArgumentException ex)
             {
@@ -407,6 +426,11 @@ public static class AuthEndpoints
         return app;
     }
 
+
+    private static IResult MfaSecretUnavailable(MfaSecretUnavailableException exception) =>
+        Results.Json(
+            new { error = exception.Message, code = "MFA_SECRET_UNAVAILABLE" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private static IResult MfaFailure(MfaVerificationResult result) => result switch
     {
