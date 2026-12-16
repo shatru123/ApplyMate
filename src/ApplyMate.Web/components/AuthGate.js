@@ -24,6 +24,8 @@ export default function AuthGate() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [resetToken, setResetToken] = useState("");
+  const [mfaChallenge, setMfaChallenge] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -99,6 +101,8 @@ export default function AuthGate() {
     setNotice("");
     setPassword("");
     setConfirmPassword("");
+    setMfaChallenge(false);
+    setMfaCode("");
     setMode(nextMode);
   };
 
@@ -133,7 +137,14 @@ export default function AuthGate() {
       }
 
       if (mode === "login") {
-        const current = await loginAccount({ email: email.trim(), password });
+        const payload = { email: email.trim(), password };
+        if (mfaChallenge && mfaCode.trim()) {
+          if (/^\\d{6}$/.test(mfaCode.trim())) payload.totpCode = mfaCode.trim();
+          else payload.recoveryCode = mfaCode.trim();
+        }
+        const current = await loginAccount(payload);
+        setMfaChallenge(false);
+        setMfaCode("");
         setAccount(current);
         setPhase("workspace");
         return;
@@ -154,7 +165,16 @@ export default function AuthGate() {
         setNotice("Your password has been reset. Sign in with your new password.");
       }
     } catch (err) {
-      if (mode === "login" && err.code === "EMAIL_NOT_VERIFIED") {
+      if (mode === "login" && ["MFA_REQUIRED", "MFA_INVALID", "MFA_LOCKED"].includes(err.code)) {
+        setMfaChallenge(true);
+        if (err.code === "MFA_REQUIRED") {
+          setNotice("Enter the six-digit code from your authenticator app, or use one of your unused recovery codes.");
+        } else {
+          setError(err.code === "MFA_LOCKED"
+            ? "Too many invalid codes. Account sign-in is temporarily locked for 10 minutes."
+            : "The authenticator or recovery code is invalid or has already been used. Try another code.");
+        }
+      } else if (mode === "login" && err.code === "EMAIL_NOT_VERIFIED") {
         setMode("verification");
         setNotice("Verify your email address before signing in. You can request a new link below.");
       } else if (mode === "register" && err.code === "EMAIL_DELIVERY_FAILED") {
@@ -211,7 +231,7 @@ export default function AuthGate() {
 
   const headings = {
     register: "Create your candidate account",
-    login: "Welcome back",
+    login: mfaChallenge ? "Two-step verification" : "Welcome back",
     verification: "Verify your email address",
     forgot: "Reset your password",
     reset: "Choose a new password"
@@ -230,7 +250,7 @@ export default function AuthGate() {
         <h2>{headings[mode]}</h2>
         <p className="hint">
           {mode === "register" && "Create a private workspace for your resume, skills, job matches and applications."}
-          {mode === "login" && "Sign in to continue to your candidate workspace."}
+          {mode === "login" && (mfaChallenge ? "Your account has authenticator MFA enabled. Enter an authenticator code or a one-time recovery code." : "Sign in to continue to your candidate workspace.")}
           {mode === "verification" && "A verified email address is required before your candidate workspace can be opened."}
           {mode === "forgot" && "Enter the email address on your account. We will send a one-time reset link when a verified account exists."}
           {mode === "reset" && "Your reset link is valid for one hour and can only be used once."}
@@ -275,6 +295,21 @@ export default function AuthGate() {
                   <input className="control" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? 1 : 12} maxLength={256} data-testid="auth-password-input" />
                   {mode !== "login" && <span className="hint">Use at least 12 characters.</span>}
                 </label>
+                {mode === "login" && mfaChallenge && (
+                  <label className="field">
+                    Authenticator code or recovery code
+                    <input
+                      className="control"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value)}
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      maxLength={40}
+                      required
+                      data-testid="auth-mfa-code-input"
+                    />
+                  </label>
+                )}
                 {(mode === "register" || mode === "reset") && (
                   <label className="field">
                     Confirm password
@@ -286,7 +321,7 @@ export default function AuthGate() {
             {notice && <p className="hint" role="status" data-testid="auth-notice">{notice}</p>}
             {error && <p className="error-text" role="alert" data-testid="auth-error">{error}</p>}
             <button className="btn" type="submit" disabled={submitting || ((mode === "register" || mode === "forgot") && !emailDeliveryConfigured)} data-testid="auth-submit-btn">
-              {submitting ? "Please wait…" : mode === "register" ? "Create account" : mode === "login" ? "Sign in" : mode === "forgot" ? "Send reset link" : "Reset password"}
+              {submitting ? "Please wait…" : mode === "register" ? "Create account" : mode === "login" ? (mfaChallenge ? "Verify and sign in" : "Sign in") : mode === "forgot" ? "Send reset link" : "Reset password"}
             </button>
           </form>
         )}
