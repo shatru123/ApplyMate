@@ -173,6 +173,32 @@ public sealed class AccountEmailSecurityTests
         Assert.Equal(HttpStatusCode.OK, newLoginResponse.StatusCode);
     }
 
+    [Fact]
+    public async Task Concurrent_password_reset_requests_send_at_most_one_email_per_cooldown()
+    {
+        using var factory = NewFactory();
+        using var candidate = NewCookieClient(factory);
+        const string email = "concurrent-reset@example.com";
+
+        var registration = await candidate.PostAsJsonAsync("/api/v1/auth/register",
+            new RegisterAccountRequest("Concurrent Reset Candidate", email, "Concurrent-Reset-Pass-2026!"));
+        Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        var verifyToken = GetToken(factory, email, "Verify");
+        var verification = await candidate.PostAsJsonAsync("/api/v1/auth/email/verify",
+            new VerifyEmailRequest(verifyToken));
+        Assert.Equal(HttpStatusCode.OK, verification.StatusCode);
+
+        var messagesBeforeResetRequests = factory.EmailSender.Messages.Count;
+        using var anonymous = factory.CreateClient();
+        var requests = Enumerable.Range(0, 5)
+            .Select(_ => anonymous.PostAsJsonAsync("/api/v1/auth/password/forgot", new EmailAddressRequest(email)))
+            .ToArray();
+
+        var responses = await Task.WhenAll(requests);
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Accepted, response.StatusCode));
+        Assert.Equal(messagesBeforeResetRequests + 1, factory.EmailSender.Messages.Count);
+    }
+
     private static ApplyMateApiFactory NewFactory() =>
         new(configOverrides: new Dictionary<string, string?>
         {
