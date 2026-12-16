@@ -42,7 +42,7 @@ public static class AuthEndpoints
             AccountService accounts,
             IEmailSender emailSender,
             IConfiguration configuration,
-            ILogger<AuthEndpoints> logger,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
             if (!emailSender.IsConfigured)
@@ -73,7 +73,7 @@ public static class AuthEndpoints
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException))
             {
-                logger.LogWarning(ex, "Verification message could not be delivered after account registration.");
+                loggerFactory.CreateLogger("ApplyMate.AuthEndpoints").LogWarning(ex, "Verification message could not be delivered after account registration.");
                 return Results.Json(new { error = "Your account was created, but the verification email could not be delivered. Use Resend verification after checking the email configuration.", code = "EMAIL_DELIVERY_FAILED" },
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
@@ -101,7 +101,7 @@ public static class AuthEndpoints
             AccountService accounts,
             IEmailSender emailSender,
             IConfiguration configuration,
-            ILogger<AuthEndpoints> logger,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
             if (!emailSender.IsConfigured)
@@ -124,7 +124,7 @@ public static class AuthEndpoints
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException))
             {
-                logger.LogWarning(ex, "Email verification resend could not be delivered.");
+                loggerFactory.CreateLogger("ApplyMate.AuthEndpoints").LogWarning(ex, "Email verification resend could not be delivered.");
             }
 
             return Results.Accepted(value: new { message = "If the address belongs to an unverified account, a verification email will be sent." });
@@ -154,7 +154,7 @@ public static class AuthEndpoints
             AccountService accounts,
             IEmailSender emailSender,
             IConfiguration configuration,
-            ILogger<AuthEndpoints> logger,
+            ILoggerFactory loggerFactory,
             CancellationToken ct) =>
         {
             if (!emailSender.IsConfigured)
@@ -178,7 +178,7 @@ public static class AuthEndpoints
             catch (Exception ex) when (!ct.IsCancellationRequested && (ex is EmailDeliveryException or HttpRequestException or TaskCanceledException))
             {
                 // Keep the response identical for known and unknown addresses.
-                logger.LogWarning(ex, "Password reset email could not be delivered.");
+                loggerFactory.CreateLogger("ApplyMate.AuthEndpoints").LogWarning(ex, "Password reset email could not be delivered.");
             }
 
             return Results.Accepted(value: new { message = "If a verified account exists for that address, password reset instructions will be sent." });
