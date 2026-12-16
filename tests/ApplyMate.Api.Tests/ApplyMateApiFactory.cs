@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ApplyMate.Api.Tests;
 
@@ -12,6 +13,9 @@ public sealed class ApplyMateApiFactory : WebApplicationFactory<Program>
     private readonly Dictionary<string, string?> _configOverrides;
     private readonly HttpMessageHandler? _geminiHandler;
     private readonly HttpMessageHandler? _jobsHandler;
+    private readonly TestEmailSender _emailSender = new();
+
+    public TestEmailSender EmailSender => _emailSender;
 
     public ApplyMateApiFactory()
         : this(null, null, null)
@@ -39,11 +43,16 @@ public sealed class ApplyMateApiFactory : WebApplicationFactory<Program>
             {
                 ["Testing:DatabaseName"] = _databaseName
             };
+            if (!settings.ContainsKey("Email:PublicBaseUrl"))
+                settings["Email:PublicBaseUrl"] = "http://localhost:3000";
             config.AddInMemoryCollection(settings);
         });
 
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(_emailSender);
+
             if (_geminiHandler is not null)
             {
                 services.AddHttpClient<GeminiApiClient>()
@@ -76,5 +85,36 @@ public sealed class DelegatingStubHttpMessageHandler(
             RequestBodies.Add(null);
 
         return await responder(request, cancellationToken);
+    }
+}
+
+
+public sealed record TestEmailMessage(string Recipient, string Subject, string HtmlBody, string TextBody);
+
+public sealed class TestEmailSender : IEmailSender
+{
+    private readonly List<TestEmailMessage> _messages = [];
+
+    public bool IsConfigured => true;
+
+    public IReadOnlyList<TestEmailMessage> Messages
+    {
+        get
+        {
+            lock (_messages) return _messages.ToArray();
+        }
+    }
+
+    public Task SendAsync(
+        string recipient,
+        string subject,
+        string htmlBody,
+        string textBody,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_messages)
+            _messages.Add(new TestEmailMessage(recipient, subject, htmlBody, textBody));
+        return Task.CompletedTask;
     }
 }
