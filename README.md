@@ -132,6 +132,7 @@ Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Pers
 - `20261212150954_FullPlatformSchema`
 - `20261216145000_EmailVerificationAndPasswordRecovery`
 - `20261216162000_AccountEmailCooldowns`
+- `20261216170000_AccountAuthenticatorMfa`
 
 On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines legacy MVP databases without discarding existing rows, applies EF migrations, provisions workspace ownership columns and account tables, and seeds a compatibility local workspace. Existing single-user rows are assigned to that local workspace.
 
