@@ -297,6 +297,14 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         return new MfaRecoveryCodesResponse(recoveryCodes);
     }
 
+    public async Task RecordSuccessfulLoginAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        account.LastLoginAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<MfaVerificationResult> VerifyMfaForLoginAsync(
         Guid userId,
         string? totpCode,
