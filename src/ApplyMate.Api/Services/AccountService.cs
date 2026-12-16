@@ -336,7 +336,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
             throw new InvalidCurrentPasswordException();
 
-        var result = await VerifyMfaFactorAsync(account, request.Code, request.RecoveryCode, ct);
+        var (totpCode, recoveryCode) = SplitMfaFactor(request.Code, request.RecoveryCode);
+        var result = await VerifyMfaFactorAsync(account, totpCode, recoveryCode, ct);
         if (result != MfaVerificationResult.Valid)
             throw new MfaAuthenticationException(result);
 
@@ -363,7 +364,8 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
             throw new InvalidCurrentPasswordException();
 
-        var result = await VerifyMfaFactorAsync(account, request.Code, request.RecoveryCode, ct);
+        var (totpCode, recoveryCode) = SplitMfaFactor(request.Code, request.RecoveryCode);
+        var result = await VerifyMfaFactorAsync(account, totpCode, recoveryCode, ct);
         if (result != MfaVerificationResult.Valid)
             throw new MfaAuthenticationException(result);
 
@@ -372,6 +374,16 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
             recoveryCodes.Select(HashRecoveryCode).ToArray());
         await db.SaveChangesAsync(ct);
         return new MfaRecoveryCodesResponse(recoveryCodes);
+    }
+
+    private static (string? TotpCode, string? RecoveryCode) SplitMfaFactor(string code, string? recoveryCode)
+    {
+        if (!string.IsNullOrWhiteSpace(recoveryCode))
+            return (null, recoveryCode);
+        var normalized = (code ?? "").Trim();
+        return normalized.Length == TotpAuthenticator.Digits && normalized.All(char.IsAsciiDigit)
+            ? (normalized, null)
+            : (null, normalized);
     }
 
     private async Task<MfaVerificationResult> VerifyMfaFactorAsync(
