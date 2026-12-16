@@ -267,7 +267,7 @@ export default function SettingsView({
 
   const getMfaFactorPayload = () => {
     const value = mfaFactorCode.trim();
-    const isTotp = /^\\d{6}$/.test(value);
+    const isTotp = /^\d{6}$/.test(value);
     return {
       currentPassword: mfaCurrentPassword,
       code: isTotp ? value : "",
@@ -760,7 +760,7 @@ export default function SettingsView({
                       data-testid="mfa-setup-code"
                     />
                   </label>
-                  <button type="submit" className="btn" disabled={mfaBusy || !/^\\d{6}$/.test(mfaSetupCode.trim())} data-testid="mfa-enable-btn">
+                  <button type="submit" className="btn" disabled={mfaBusy || !/^\d{6}$/.test(mfaSetupCode.trim())} data-testid="mfa-enable-btn">
                     {mfaBusy ? "Verifying…" : "Enable MFA"}
                   </button>
                 </form>
