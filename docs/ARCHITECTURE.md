@@ -81,7 +81,7 @@ ApplyMate uses public feeds/APIs and does not scrape login-gated portals such as
 
 ### Scheduler deployment constraint
 
-Automatic discovery runs inside the API process, with a configurable interval from 15 minutes to 24 hours (default: 360 minutes). The service waits for database readiness before running. Until a distributed scheduler/lease is implemented, use a single API replica for scheduled discovery; multiple replicas can execute duplicate cycles. Configure JOB_DISCOVERY_ENABLED and JOB_DISCOVERY_INTERVAL_MINUTES deliberately for the deployment.
+Automatic discovery runs inside the API process, with a configurable interval from 15 minutes to 24 hours (default: 360 minutes). The service waits for database readiness before running. On PostgreSQL, replicas elect one scheduler leader through a session-level advisory lock. The leader holds that lock for its lifetime, checks the lease connection every 30 seconds (including during long workspace cycles), and followers retry election every 15 seconds. If the leader shuts down or loses its database session, PostgreSQL releases the lock so another replica can take over. Non-PostgreSQL providers use a local fallback and do not provide cross-replica coordination. Configure JOB_DISCOVERY_ENABLED and JOB_DISCOVERY_INTERVAL_MINUTES deliberately for the deployment.
 
 ## Resume, AI and application data flows
 
