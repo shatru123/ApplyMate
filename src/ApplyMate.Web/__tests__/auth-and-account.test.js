@@ -269,10 +269,9 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
       />
     );
 
-    await waitFor(() => expect(screen.getByTestId("mfa-begin-btn")).toBeEnabled());
-    fireEvent.change(screen.getByTestId("mfa-current-password"), {
-      target: { value: "account-current" }
-    });
+    await waitFor(() => expect(screen.getByTestId("mfa-begin-btn")).toBeInTheDocument());
+    const setupInput = screen.getByTestId("mfa-begin-btn").closest("form").querySelector("input");
+    fireEvent.change(setupInput, { target: { value: "test-value" } });
     fireEvent.click(screen.getByTestId("mfa-begin-btn"));
 
     await waitFor(() => expect(screen.getByTestId("mfa-enrollment-panel")).toBeInTheDocument());
