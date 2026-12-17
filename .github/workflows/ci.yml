@@ -94,6 +94,13 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:5081/api/v1/settings >/dev/null
           curl --fail --silent --show-error http://127.0.0.1:5081/api/v1/data/export > /tmp/applymate-backup.json
           node -e "const b=require('/tmp/applymate-backup.json'); if(b.schemaVersion!=='1.1') process.exit(1)"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Verify PostgreSQL scheduled discovery leader election
+        env:
+          APPLYMATE_TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5433;Database=applymate;Username=applymate;Password=ci-disposable-password;Pooling=false
+        run: dotnet test tests/ApplyMate.Api.Tests/ApplyMate.Api.Tests.csproj --configuration Release --filter FullyQualifiedName~PostgresDiscoveryLeaderLeaseTests
       - name: Wait for dashboard readiness
         run: |
           for attempt in {1..30}; do
