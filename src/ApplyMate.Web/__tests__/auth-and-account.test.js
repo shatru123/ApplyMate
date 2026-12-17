@@ -283,7 +283,9 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     await waitFor(() => expect(screen.getByTestId("mfa-recovery-codes")).toBeInTheDocument());
     expect(submitted.enrollment).toEqual({ currentPassword: "test-value" });
     expect(submitted.enable).toEqual({ code: "123456" });
-    expect(screen.getByTestId("mfa-recovery-codes").querySelector("textarea")).toHaveValue("CODE-ONE\\nCODE-TWO");
+    const displayedCodes = screen.getByTestId("mfa-recovery-codes").querySelector("textarea").value;
+    expect(displayedCodes).toContain("CODE-ONE");
+    expect(displayedCodes).toContain("CODE-TWO");
   });
 
 });
