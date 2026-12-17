@@ -89,7 +89,7 @@ public sealed class AutomaticJobDiscoveryService(
 
                         if (readiness.IsReady && DateTimeOffset.UtcNow >= nextRunAt)
                         {
-                            await RunAllWorkspacesAsync(stoppingToken);
+                            await RunAllWorkspacesWithLeaseHeartbeatAsync(db, stoppingToken);
                             nextRunAt = DateTimeOffset.UtcNow.Add(interval);
                         }
 
@@ -164,6 +164,36 @@ public sealed class AutomaticJobDiscoveryService(
         {
             // Closing the connection afterwards also releases a session-level advisory lock.
             logger.LogError(ex, "Unable to explicitly release the scheduled discovery leader lock.");
+        }
+    }
+
+    private async Task RunAllWorkspacesWithLeaseHeartbeatAsync(AppDbContext leaseDb, CancellationToken ct)
+    {
+        using var cycleCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var runTask = RunAllWorkspacesAsync(cycleCancellation.Token);
+
+        try
+        {
+            while (!runTask.IsCompleted)
+            {
+                var heartbeat = Task.Delay(LeaderHeartbeatInterval, ct);
+                var completed = await Task.WhenAny(runTask, heartbeat);
+                if (completed == runTask)
+                    break;
+
+                await VerifyLeaderConnectionAsync(leaseDb, ct);
+            }
+
+            await runTask;
+        }
+        catch
+        {
+            // If the lease connection fails, stop the active workspace cycle before
+            // releasing the lock so a replacement leader cannot overlap this replica.
+            cycleCancellation.Cancel();
+            try { await runTask; }
+            catch { /* Observe the canceled/failed cycle; preserve the lease failure. */ }
+            throw;
         }
     }
 
