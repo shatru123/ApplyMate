@@ -32,7 +32,7 @@ public sealed class AutomaticJobDiscoveryService(
             while (!stoppingToken.IsCancellationRequested)
             {
                 if (readiness.IsReady)
-                    await RunAllWorkspacesAsync(stoppingToken);
+                    await RunScheduledDiscoveryWithLeaseAsync(stoppingToken);
 
                 await Task.Delay(interval, stoppingToken);
             }
@@ -40,6 +40,86 @@ public sealed class AutomaticJobDiscoveryService(
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Normal host shutdown.
+        }
+    }
+
+    // One PostgreSQL session-level advisory lock coordinates every API replica.
+    // The lock is released automatically if the owning process or DB connection dies.
+    private const long DiscoveryLeaseLockKey = 0x4150504C594D4154L;
+
+    private async Task RunScheduledDiscoveryWithLeaseAsync(CancellationToken ct)
+    {
+        await using var leaseScope = scopeFactory.CreateAsyncScope();
+        var db = leaseScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var providerName = db.Database.ProviderName ?? "";
+
+        // Production uses PostgreSQL. Keep a safe local fallback for non-PostgreSQL
+        // hosts used by tests or development adapters, and make the limitation visible.
+        if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning(
+                "Scheduled discovery is running without a distributed database lease because provider {Provider} does not support PostgreSQL advisory locks.",
+                providerName);
+            await RunAllWorkspacesAsync(ct);
+            return;
+        }
+
+        await db.Database.OpenConnectionAsync(ct);
+        var lockAcquired = false;
+        try
+        {
+            await using (var acquire = db.Database.GetDbConnection().CreateCommand())
+            {
+                acquire.CommandText = "SELECT pg_try_advisory_lock(@lockKey);";
+                var parameter = acquire.CreateParameter();
+                parameter.ParameterName = "lockKey";
+                parameter.Value = DiscoveryLeaseLockKey;
+                acquire.Parameters.Add(parameter);
+
+                var result = await acquire.ExecuteScalarAsync(ct);
+                lockAcquired = result is true;
+            }
+
+            if (!lockAcquired)
+            {
+                logger.LogInformation(
+                    "Scheduled discovery skipped on this API replica because another replica owns the PostgreSQL discovery lease.");
+                return;
+            }
+
+            logger.LogDebug("Scheduled discovery lease acquired for this API replica.");
+            await RunAllWorkspacesAsync(ct);
+        }
+        finally
+        {
+            try
+            {
+                if (lockAcquired)
+                {
+                    await using var release = db.Database.GetDbConnection().CreateCommand();
+                    release.CommandText = "SELECT pg_advisory_unlock(@lockKey);";
+                    var parameter = release.CreateParameter();
+                    parameter.ParameterName = "lockKey";
+                    parameter.Value = DiscoveryLeaseLockKey;
+                    release.Parameters.Add(parameter);
+
+                    var released = await release.ExecuteScalarAsync(CancellationToken.None);
+                    if (released is not true)
+                    {
+                        logger.LogError(
+                            "PostgreSQL reported that the scheduled discovery lease was not held by the releasing session.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Closing the connection below also releases a session-level advisory lock.
+                logger.LogError(ex, "Unable to explicitly release the PostgreSQL scheduled discovery lease.");
+            }
+            finally
+            {
+                await db.Database.CloseConnectionAsync();
+            }
         }
     }
 
