@@ -201,4 +201,91 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     expect(jobsCall?.[1]?.credentials).toBe("include");
     expect(exportCall?.[1]?.credentials).toBe("include");
   });
+  it("shows MFA input after the API requests a second factor", async () => {
+    let attempts = 0;
+    setupDefaultFetchMock((url, method) => {
+      if (url === "/api/v1/auth/status" && method === "GET")
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true });
+      if (url === "/api/v1/auth/me" && method === "GET")
+        return createJsonResponse({ authenticated: false });
+      if (url === "/api/v1/auth/login" && method === "POST") {
+        attempts += 1;
+        return createJsonResponse(
+          attempts === 1
+            ? { error: "MFA required", code: "MFA_REQUIRED" }
+            : { userId: "user-1", workspaceId: "workspace-1", email: "ada@example.com" },
+          attempts === 1 ? 401 : 200
+        );
+      }
+      return undefined;
+    });
+
+    render(<AuthGate />);
+    await waitFor(() => expect(screen.getByTestId("auth-gate")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("auth-mode-switch"));
+    fireEvent.change(screen.getByTestId("auth-email-input"), { target: { value: "ada@example.com" } });
+    fireEvent.change(screen.getByTestId("auth-password-input"), { target: { value: "test-value" } });
+    fireEvent.click(screen.getByTestId("auth-submit-btn"));
+    await waitFor(() => expect(screen.getByTestId("auth-mfa-code-input")).toBeInTheDocument());
+  });
+
+  it("enrolls MFA and presents the one-time recovery codes", async () => {
+    const recoveryCodes = ["CODE-ONE", "CODE-TWO"];
+    const submitted = {};
+    setupDefaultFetchMock((url, method, options) => {
+      if (url === "/api/v1/auth/status" && method === "GET")
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true, mfaAvailable: true });
+      if (url === "/api/v1/auth/me" && method === "GET")
+        return createJsonResponse({
+          userId: "user-1",
+          workspaceId: "workspace-1",
+          email: "ada@example.com",
+          mfaEnabled: false,
+          mfaRecoveryCodesRemaining: 0
+        });
+      if (url === "/api/v1/auth/mfa/enroll" && method === "POST") {
+        submitted.enrollment = JSON.parse(options.body || "{}");
+        return createJsonResponse({
+          manualEntryKey: "JBSWY3DPEHPK3PXP",
+          authenticatorUri: "otpauth://totp/ApplyMate?secret=JBSWY3DPEHPK3PXP",
+          expiresAtUtc: "2026-12-17T08:00:00Z"
+        });
+      }
+      if (url === "/api/v1/auth/mfa/enable" && method === "POST") {
+        submitted.enable = JSON.parse(options.body || "{}");
+        return createJsonResponse({ recoveryCodes });
+      }
+      return undefined;
+    });
+
+    render(
+      <SettingsView
+        account={{ userId: "user-1", workspaceId: "workspace-1", email: "ada@example.com" }}
+        authenticationRequired={true}
+        onSettingsUpdated={vi.fn()}
+        onWorkspaceReset={vi.fn()}
+        onAuthKeyChanged={vi.fn()}
+        notify={vi.fn()}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByTestId("mfa-begin-btn")).toBeInTheDocument());
+    const setupInput = screen.getByTestId("mfa-begin-btn").closest("form").querySelector("input");
+    fireEvent.change(setupInput, { target: { value: "test-value" } });
+    fireEvent.click(screen.getByTestId("mfa-begin-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("mfa-enrollment-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("mfa-manual-key")).toHaveValue("JBSWY3DPEHPK3PXP");
+
+    fireEvent.change(screen.getByTestId("mfa-setup-code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("mfa-enable-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("mfa-recovery-codes")).toBeInTheDocument());
+    expect(submitted.enrollment).toEqual({ currentPassword: "test-value" });
+    expect(submitted.enable).toEqual({ code: "123456" });
+    const displayedCodes = screen.getByTestId("mfa-recovery-codes").querySelector("textarea").value;
+    expect(displayedCodes).toContain("CODE-ONE");
+    expect(displayedCodes).toContain("CODE-TWO");
+  });
+
 });
