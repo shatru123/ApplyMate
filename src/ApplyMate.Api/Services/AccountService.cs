@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ApplyMate.Api;
 
-public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceContext)
+public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceContext, MfaSecretProtector mfaSecretProtector)
 {
     private const int Iterations = 210_000;
     private static readonly TimeSpan EmailActionCooldown = TimeSpan.FromMinutes(2);
@@ -84,8 +84,6 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null || !VerifyPassword(request.Password, account.PasswordHash))
             return null;
 
-        account.LastLoginAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
         return account;
     }
 
@@ -95,13 +93,16 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         if (account is null) return null;
         workspaceContext.UseWorkspace(account.WorkspaceId);
         var profile = await db.CandidateProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1, ct);
+        var recoveryHashes = System.Text.Json.JsonSerializer.Deserialize<List<string>>(account.MfaRecoveryCodeHashesJson) ?? [];
         return new CurrentAccountResponse(
             account.Id,
             account.WorkspaceId,
             account.Email,
             profile?.FullName ?? "",
             account.CreatedAtUtc,
-            account.EmailVerifiedAtUtc);
+            account.EmailVerifiedAtUtc,
+            account.MfaEnabledAtUtc is not null,
+            recoveryHashes.Count);
     }
 
 
@@ -228,6 +229,279 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
         }
     }
 
+    public async Task<MfaEnrollmentResponse> BeginMfaEnrollmentAsync(
+        Guid userId,
+        string currentPassword,
+        CancellationToken ct)
+    {
+        if (!mfaSecretProtector.IsConfigured) throw new MfaNotConfiguredException();
+        if (string.IsNullOrEmpty(currentPassword)) throw new ArgumentException("Enter your current password.");
+
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        if (!VerifyPassword(currentPassword, account.PasswordHash))
+            throw new InvalidCurrentPasswordException();
+        if (account.MfaEnabledAtUtc is not null)
+            throw new InvalidOperationException("Authenticator MFA is already enabled. Disable it before starting a new enrollment.");
+
+        var secret = TotpAuthenticator.GenerateSecret();
+        var now = DateTime.UtcNow;
+        account.MfaPendingSecretProtected = mfaSecretProtector.Protect(secret, account.Id);
+        account.MfaPendingExpiresAtUtc = now.AddMinutes(10);
+        await db.SaveChangesAsync(ct);
+
+        return new MfaEnrollmentResponse(
+            secret,
+            TotpAuthenticator.BuildProvisioningUri("ApplyMate", account.Email, secret),
+            account.MfaPendingExpiresAtUtc.Value);
+    }
+
+    public async Task<MfaRecoveryCodesResponse> ConfirmMfaEnrollmentAsync(
+        Guid userId,
+        string code,
+        CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        if (account.MfaEnabledAtUtc is not null)
+            throw new InvalidOperationException("Authenticator MFA is already enabled.");
+        if (string.IsNullOrWhiteSpace(account.MfaPendingSecretProtected) ||
+            account.MfaPendingExpiresAtUtc is null ||
+            account.MfaPendingExpiresAtUtc <= DateTime.UtcNow)
+            throw new InvalidMfaCodeException("Authenticator setup expired. Start enrollment again.");
+
+        string secret;
+        try
+        {
+            secret = mfaSecretProtector.Unprotect(account.MfaPendingSecretProtected, account.Id);
+        }
+        catch (Exception ex) when (ex is MfaNotConfiguredException or CryptographicException)
+        {
+            throw new MfaSecretUnavailableException();
+        }
+
+        if (!TotpAuthenticator.TryValidateCode(secret, code, DateTimeOffset.UtcNow, null, out var acceptedStep))
+            throw new InvalidMfaCodeException("The authenticator code is invalid. Check your device clock and try again.");
+
+        var recoveryCodes = GenerateRecoveryCodes();
+        account.MfaSecretProtected = account.MfaPendingSecretProtected;
+        account.MfaPendingSecretProtected = null;
+        account.MfaPendingExpiresAtUtc = null;
+        account.MfaEnabledAtUtc = DateTime.UtcNow;
+        account.MfaSessionVersion = checked(account.MfaSessionVersion + 1);
+        account.MfaLastAcceptedTotpStep = acceptedStep;
+        account.MfaRecoveryCodeHashesJson = System.Text.Json.JsonSerializer.Serialize(
+            recoveryCodes.Select(HashRecoveryCode).ToArray());
+        account.MfaFailedAttempts = 0;
+        account.MfaLockedUntilUtc = null;
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidMfaCodeException("Authenticator setup changed. Start enrollment again.");
+        }
+
+        return new MfaRecoveryCodesResponse(recoveryCodes);
+    }
+
+    public async Task RecordSuccessfulLoginAsync(Guid userId, CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        account.LastLoginAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<MfaVerificationResult> VerifyMfaForLoginAsync(
+        Guid userId,
+        string? totpCode,
+        string? recoveryCode,
+        CancellationToken ct)
+    {
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct);
+        if (account?.MfaEnabledAtUtc is null) return MfaVerificationResult.NotEnabled;
+
+        var result = await VerifyMfaFactorAsync(account, totpCode, recoveryCode, ct);
+        if (result == MfaVerificationResult.Valid)
+        {
+            account.LastLoginAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+
+        return result;
+    }
+
+    public async Task DisableMfaAsync(
+        Guid userId,
+        MfaFactorRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrEmpty(request.CurrentPassword))
+            throw new ArgumentException("Enter your current password.");
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
+            throw new InvalidCurrentPasswordException();
+
+        var (totpCode, recoveryCode) = SplitMfaFactor(request.Code, request.RecoveryCode);
+        var result = await VerifyMfaFactorAsync(account, totpCode, recoveryCode, ct);
+        if (result != MfaVerificationResult.Valid)
+            throw new MfaAuthenticationException(result);
+
+        account.MfaSecretProtected = null;
+        account.MfaPendingSecretProtected = null;
+        account.MfaPendingExpiresAtUtc = null;
+        account.MfaEnabledAtUtc = null;
+        account.MfaSessionVersion = checked(account.MfaSessionVersion + 1);
+        account.MfaLastAcceptedTotpStep = null;
+        account.MfaRecoveryCodeHashesJson = "[]";
+        account.MfaFailedAttempts = 0;
+        account.MfaLockedUntilUtc = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<MfaRecoveryCodesResponse> RegenerateMfaRecoveryCodesAsync(
+        Guid userId,
+        MfaFactorRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || string.IsNullOrEmpty(request.CurrentPassword))
+            throw new ArgumentException("Enter your current password.");
+        var account = await db.UserAccounts.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new KeyNotFoundException("Account not found.");
+        if (!VerifyPassword(request.CurrentPassword, account.PasswordHash))
+            throw new InvalidCurrentPasswordException();
+
+        var (totpCode, recoveryCode) = SplitMfaFactor(request.Code, request.RecoveryCode);
+        var result = await VerifyMfaFactorAsync(account, totpCode, recoveryCode, ct);
+        if (result != MfaVerificationResult.Valid)
+            throw new MfaAuthenticationException(result);
+
+        var recoveryCodes = GenerateRecoveryCodes();
+        account.MfaRecoveryCodeHashesJson = System.Text.Json.JsonSerializer.Serialize(
+            recoveryCodes.Select(HashRecoveryCode).ToArray());
+        await db.SaveChangesAsync(ct);
+        return new MfaRecoveryCodesResponse(recoveryCodes);
+    }
+
+    private static (string? TotpCode, string? RecoveryCode) SplitMfaFactor(string code, string? recoveryCode)
+    {
+        if (!string.IsNullOrWhiteSpace(recoveryCode))
+            return (null, recoveryCode);
+        var normalized = (code ?? "").Trim();
+        return normalized.Length == TotpAuthenticator.Digits && normalized.All(char.IsAsciiDigit)
+            ? (normalized, null)
+            : (null, normalized);
+    }
+
+    private async Task<MfaVerificationResult> VerifyMfaFactorAsync(
+        UserAccount account,
+        string? totpCode,
+        string? recoveryCode,
+        CancellationToken ct)
+    {
+        if (account.MfaEnabledAtUtc is null || string.IsNullOrWhiteSpace(account.MfaSecretProtected))
+            return MfaVerificationResult.NotEnabled;
+
+        var now = DateTime.UtcNow;
+        if (account.MfaLockedUntilUtc is { } lockedUntil && lockedUntil > now)
+            return MfaVerificationResult.Locked;
+
+        var hasTotp = !string.IsNullOrWhiteSpace(totpCode);
+        var hasRecovery = !string.IsNullOrWhiteSpace(recoveryCode);
+        if (!hasTotp && !hasRecovery) return MfaVerificationResult.Required;
+        if (hasTotp && hasRecovery) return await RecordMfaFailureAsync(account, ct);
+
+        var accepted = false;
+        if (hasTotp)
+        {
+            string secret;
+            try
+            {
+                secret = mfaSecretProtector.Unprotect(account.MfaSecretProtected, account.Id);
+            }
+            catch (Exception ex) when (ex is MfaNotConfiguredException or CryptographicException)
+            {
+                throw new MfaSecretUnavailableException();
+            }
+
+            if (TotpAuthenticator.TryValidateCode(
+                secret, totpCode, DateTimeOffset.UtcNow, account.MfaLastAcceptedTotpStep, out var step))
+            {
+                account.MfaLastAcceptedTotpStep = step;
+                accepted = true;
+            }
+        }
+        else if (hasRecovery)
+        {
+            var hashes = System.Text.Json.JsonSerializer.Deserialize<List<string>>(account.MfaRecoveryCodeHashesJson) ?? [];
+            var suppliedHash = Convert.FromHexString(HashRecoveryCode(recoveryCode!));
+            var matchingIndex = -1;
+            for (var i = 0; i < hashes.Count; i++)
+            {
+                byte[] storedHash;
+                try { storedHash = Convert.FromHexString(hashes[i]); }
+                catch (FormatException) { continue; }
+
+                if (storedHash.Length == suppliedHash.Length &&
+                    CryptographicOperations.FixedTimeEquals(storedHash, suppliedHash))
+                    matchingIndex = i;
+            }
+
+            if (matchingIndex >= 0)
+            {
+                hashes.RemoveAt(matchingIndex);
+                account.MfaRecoveryCodeHashesJson = System.Text.Json.JsonSerializer.Serialize(hashes);
+                accepted = true;
+            }
+        }
+
+        if (!accepted)
+            return await RecordMfaFailureAsync(account, ct);
+
+        account.MfaFailedAttempts = 0;
+        account.MfaLockedUntilUtc = null;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return MfaVerificationResult.Valid;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return MfaVerificationResult.Invalid;
+        }
+    }
+
+    private async Task<MfaVerificationResult> RecordMfaFailureAsync(UserAccount account, CancellationToken ct)
+    {
+        account.MfaFailedAttempts = Math.Min(account.MfaFailedAttempts + 1, 5);
+        if (account.MfaFailedAttempts >= 5)
+            account.MfaLockedUntilUtc = DateTime.UtcNow.AddMinutes(10);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return MfaVerificationResult.Invalid;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return MfaVerificationResult.Locked;
+        }
+    }
+
+    private static string[] GenerateRecoveryCodes() =>
+        Enumerable.Range(0, 10)
+            .Select(_ => Convert.ToHexString(RandomNumberGenerator.GetBytes(16)))
+            .Select(code => string.Join("-", Enumerable.Range(0, 4).Select(i => code.Substring(i * 8, 8))))
+            .ToArray();
+
+    private static string HashRecoveryCode(string code) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            TotpAuthenticator.NormalizeRecoveryCode(code)))).ToLowerInvariant();
+
     private static string CreateOpaqueToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=')
@@ -325,6 +599,21 @@ public sealed class AccountService(AppDbContext db, WorkspaceContext workspaceCo
 
     public static string GetAuthVersion(string passwordHash) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? ""))).ToLowerInvariant();
+
+    public static string GetAuthVersion(UserAccount account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        // Preserve existing sessions for candidates who have never changed MFA state.
+        // Each enable/disable transition increments the version so old sessions never revive.
+        if (account.MfaSessionVersion == 0)
+            return GetAuthVersion(account.PasswordHash);
+
+        var securityState = $"{account.PasswordHash}|mfa-session:{account.MfaSessionVersion}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(securityState))).ToLowerInvariant();
+    }
+
+    public Task<UserAccount?> GetAccountForAuthenticationAsync(Guid userId, CancellationToken ct) =>
+        db.UserAccounts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == userId, ct);
 
     public async Task<string> GenerateExtensionApiKeyAsync(Guid userId, CancellationToken ct)
     {

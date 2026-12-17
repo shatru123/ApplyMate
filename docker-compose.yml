@@ -24,6 +24,7 @@ services:
       Storage__ResumePath: /app/data/resumes
       Security__ApiKey: ${APPLYMATE_API_KEY:-}
       Security__RequireAuthentication: ${APPLYMATE_REQUIRE_AUTHENTICATION:-false}
+      Mfa__EncryptionKeyBase64: ${APPLYMATE_MFA_ENCRYPTION_KEY:-}
       JOB_DISCOVERY_ENABLED: ${JOB_DISCOVERY_ENABLED:-true}
       JOB_DISCOVERY_INTERVAL_MINUTES: ${JOB_DISCOVERY_INTERVAL_MINUTES:-360}
       APPLYMATE_EXTENSION_ID: ${APPLYMATE_EXTENSION_ID:-}

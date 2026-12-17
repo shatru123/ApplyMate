@@ -239,6 +239,22 @@ export const logoutAccount = () => apiFetch("/api/v1/auth/logout", { method: "PO
 export const getCurrentAccount = () => apiFetch("/api/v1/auth/me");
 export const getAuthStatus = () => apiFetch("/api/v1/auth/status");
 export const createExtensionApiKey = () => apiFetch("/api/v1/auth/extension-key", { method: "POST" });
+export const beginMfaEnrollment = (payload) => apiFetch("/api/v1/auth/mfa/enroll", {
+  method: "POST",
+  body: JSON.stringify(payload)
+});
+export const enableMfa = (code) => apiFetch("/api/v1/auth/mfa/enable", {
+  method: "POST",
+  body: JSON.stringify({ code })
+});
+export const disableMfa = (payload) => apiFetch("/api/v1/auth/mfa/disable", {
+  method: "POST",
+  body: JSON.stringify(payload)
+});
+export const rotateMfaRecoveryCodes = (payload) => apiFetch("/api/v1/auth/mfa/recovery-codes/rotate", {
+  method: "POST",
+  body: JSON.stringify(payload)
+});
 export const verifyEmail = (token) => apiFetch("/api/v1/auth/email/verify", {
   method: "POST",
   body: JSON.stringify({ token })

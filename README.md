@@ -16,6 +16,7 @@ Human review and explicit approval are mandatory across every workflow: ApplyMat
 - **Transparent Multi-Factor Job Matching**: Configurable weighted scoring across required skills, preferred skills, experience/seniority, job title relevance, location, work mode (Remote/Hybrid/Onsite), employment type, notice period, and compensation notes — with clear explanations (never presented as hiring probabilities) plus Save/Dismiss/Restore workflows.
 - **Application Pipeline & AI Assistant**: 12-stage configurable workflow (`Discovered` → `Withdrawn`), activity timeline events, follow-up task checklists, editable cover letters, screening question drafting with gap disclosures, recruiter outreach/follow-up/referral email drafts, and CSV/JSON exports.
 - **Interview Preparation & Analytics**: Job- and resume-grounded Technical, Behavioral, System Design, Coding, Resume Deep-Dive, and Vacancy-Specific questions with STAR outlines, practice answer storage, AI answer evaluation, conversion analytics, and due reminders.
+- **Account MFA**: Optional authenticator-app TOTP with encrypted secrets, replay-resistant codes, single-use recovery codes, and account-level lockout after repeated invalid codes.
 - **Data Portability & Security**: Workspace-scoped browser-extension keys, exact extension-origin allowlisting, rate limiting, security headers, portable JSON backup export/import with verified resume attachments, retention cleanup, and phrase-confirmed workspace reset.
 - **Chrome MV3 Extension**: Safe localhost-only profile/cover-letter loading, preview-before-fill, empty-field-only default, pre-filled & file-input protection, CAPTCHA/login blocker detection, and zero auto-submit behavior.
 
@@ -94,6 +95,7 @@ ApplyMate/
 | `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | _(empty)_ | Optional server-side credentials for Adzuna India job search |
 | `JOOBLE_API_KEY` | _(empty)_ | Optional India-specific Jooble REST API key |
 | `APPLYMATE_REQUIRE_AUTHENTICATION` | `false` in Compose | Enable account authentication and workspace isolation. **Set `true` for all internet-facing deployments.** |
+| `APPLYMATE_MFA_ENCRYPTION_KEY` | _(empty)_ | Optional Base64-encoded 32-byte AES key for TOTP secret encryption. Generate with `openssl rand -base64 32`; keep it stable across restarts and API replicas. |
 | `JOB_DISCOVERY_ENABLED` | `true` | Enable periodic discovery for every configured candidate workspace |
 | `JOB_DISCOVERY_INTERVAL_MINUTES` | `360` | Scheduled sync interval; accepted range is 15 minutes to 24 hours |
 | `APPLYMATE_API_KEY` | _(empty)_ | Legacy local extension key. Authenticated multi-candidate workspaces should generate their own key from **Settings → Workspace Security**. |
@@ -104,6 +106,14 @@ ApplyMate/
 
 ---
 
+
+## Authenticator-App MFA
+
+- Candidates can optionally enable time-based one-time passwords (TOTP) from **Settings → Workspace Security** using any compatible authenticator app. Enrollment requires the current password and confirmation of a valid authenticator code.
+- Set `APPLYMATE_MFA_ENCRYPTION_KEY` to a Base64-encoded 32-byte key before enabling MFA. Generate it with `openssl rand -base64 32`. The API uses AES-256-GCM to encrypt TOTP secrets; only encrypted values are stored in PostgreSQL.
+- Keep the same encryption key across all API replicas and restarts. Losing the key makes existing authenticator secrets unreadable; rotating it requires a planned secret re-encryption migration.
+- Ten one-time recovery codes are displayed after enrollment or rotation. Store them securely; each code can be used once. Five consecutive invalid second-factor attempts lock MFA login for ten minutes.
+- Login requires the password plus a current authenticator code or an unused recovery code. TOTP time steps cannot be replayed after successful use. Enabling or disabling MFA increments a persistent session version and invalidates older browser sessions; the current browser receives a refreshed session.
 
 ## Account Email Verification & Password Recovery
 
@@ -122,6 +132,7 @@ Schema evolution is managed via EF Core migrations under `src/ApplyMate.Api/Pers
 - `20261212150954_FullPlatformSchema`
 - `20261216145000_EmailVerificationAndPasswordRecovery`
 - `20261216162000_AccountEmailCooldowns`
+- `20261216170000_AccountAuthenticatorMfa`
 
 On startup, `DatabaseStartupService` retries PostgreSQL connectivity with backoff, automatically baselines legacy MVP databases without discarding existing rows, applies EF migrations, provisions workspace ownership columns and account tables, and seeds a compatibility local workspace. Existing single-user rows are assigned to that local workspace.
 
@@ -249,6 +260,6 @@ See [extension/README.md](extension/README.md) for detailed instructions.
 - **Public ATS Coverage**: Job discovery relies on boards publishing public JSON endpoints and explicit company slugs. Use `GET /api/v1/jobs/providers` (or the Discover Jobs badges) to inspect live provider readiness.
 - **Account Lifecycle & Deletion**: Authenticated candidates can update passwords (`POST /api/v1/auth/password`) or permanently delete their account and workspace (`POST /api/v1/auth/delete` with current password and `DELETE MY ACCOUNT`).
 - **Authentication Deployment Mode**: Compose defaults to the legacy local workspace for backward compatibility. Set `APPLYMATE_REQUIRE_AUTHENTICATION=true` and configure `APPLYMATE_WEB_ORIGIN` for shared or internet-facing deployments. Put the API and dashboard behind HTTPS, use strong database credentials, and restrict CORS to the exact dashboard and extension origins. In non-development deployments, ApplyMate always marks session cookies `Secure`, including when TLS terminates at a reverse proxy. Keep the public dashboard and email action URLs on HTTPS.
-- **Account Verification Scope**: Candidate email ownership is verified before workspace access, and one-time password recovery is supported. MFA and employer KYC are not included. Do not position this as a regulated identity-verification product.
+- **Account Verification Scope**: Candidate email ownership is verified before workspace access, one-time password recovery is supported, and optional authenticator-app MFA is available when the server encryption key is configured. Employer KYC is not included. Do not position this as a regulated identity-verification product.
 - **Scheduled Discovery**: Periodic discovery runs inside the API process. Use one API replica unless a distributed scheduler/lease is added; multiple replicas may run duplicate sync cycles.
 - **Human Verification Required**: AI outputs (parsed fields, suggestions, cover letters, screening drafts, interview feedback) may contain gaps or uncertainties and must be reviewed before use.
