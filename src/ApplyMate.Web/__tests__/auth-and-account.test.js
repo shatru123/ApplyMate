@@ -229,4 +229,62 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     await waitFor(() => expect(screen.getByTestId("auth-mfa-code-input")).toBeInTheDocument());
   });
 
+  it("enrolls MFA and presents the one-time recovery codes", async () => {
+    const recoveryCodes = ["CODE-ONE", "CODE-TWO"];
+    const submitted = {};
+    setupDefaultFetchMock((url, method, options) => {
+      if (url === "/api/v1/auth/status" && method === "GET")
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true, mfaAvailable: true });
+      if (url === "/api/v1/auth/me" && method === "GET")
+        return createJsonResponse({
+          userId: "user-1",
+          workspaceId: "workspace-1",
+          email: "ada@example.com",
+          mfaEnabled: false,
+          mfaRecoveryCodesRemaining: 0
+        });
+      if (url === "/api/v1/auth/mfa/enroll" && method === "POST") {
+        submitted.enrollment = JSON.parse(options.body || "{}");
+        return createJsonResponse({
+          manualEntryKey: "JBSWY3DPEHPK3PXP",
+          authenticatorUri: "otpauth://totp/ApplyMate?secret=JBSWY3DPEHPK3PXP",
+          expiresAtUtc: "2026-12-17T08:00:00Z"
+        });
+      }
+      if (url === "/api/v1/auth/mfa/enable" && method === "POST") {
+        submitted.enable = JSON.parse(options.body || "{}");
+        return createJsonResponse({ recoveryCodes });
+      }
+      return undefined;
+    });
+
+    render(
+      <SettingsView
+        account={{ userId: "user-1", workspaceId: "workspace-1", email: "ada@example.com" }}
+        authenticationRequired={true}
+        onSettingsUpdated={vi.fn()}
+        onWorkspaceReset={vi.fn()}
+        onAuthKeyChanged={vi.fn()}
+        notify={vi.fn()}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByTestId("mfa-begin-btn")).toBeEnabled());
+    fireEvent.change(screen.getByTestId("mfa-current-password"), {
+      target: { value: "account-current" }
+    });
+    fireEvent.click(screen.getByTestId("mfa-begin-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("mfa-enrollment-panel")).toBeInTheDocument());
+    expect(screen.getByTestId("mfa-manual-key")).toHaveValue("JBSWY3DPEHPK3PXP");
+
+    fireEvent.change(screen.getByTestId("mfa-setup-code"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("mfa-enable-btn"));
+
+    await waitFor(() => expect(screen.getByTestId("mfa-recovery-codes")).toBeInTheDocument());
+    expect(submitted.enrollment).toEqual({ currentPassword: "account-current" });
+    expect(submitted.enable).toEqual({ code: "123456" });
+    expect(screen.getByDisplayValue(recoveryCodes.join("\n"))).toBeInTheDocument();
+  });
+
 });
