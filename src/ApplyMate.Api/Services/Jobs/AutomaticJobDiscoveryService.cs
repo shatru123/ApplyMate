@@ -111,7 +111,14 @@ public sealed class AutomaticJobDiscoveryService(
                         if (lockAcquired)
                             await ReleaseLeaderLockAsync(db);
 
-                        await db.Database.CloseConnectionAsync();
+                        try
+                        {
+                            await db.Database.CloseConnectionAsync();
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogWarning(ex, "Unable to close the scheduled discovery lease connection cleanly.");
+                        }
                     }
                 }
 
