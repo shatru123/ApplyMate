@@ -16,7 +16,6 @@ public sealed class AutomaticJobDiscoveryService(
     // A session-level PostgreSQL advisory lock elects one scheduler leader across
     // all API replicas. The leader holds the lock for its lifetime; a dead process
     // or broken DB session releases it so another replica can take over.
-    private const long DiscoveryLeaderLockKey = 0x4150504C594D4154L;
     private static readonly TimeSpan LeaderHeartbeatInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan FollowerElectionInterval = TimeSpan.FromSeconds(15);
 
@@ -66,7 +65,8 @@ public sealed class AutomaticJobDiscoveryService(
                 {
                     await db.Database.OpenConnectionAsync(stoppingToken);
                     connectionOpened = true;
-                    lockAcquired = await TryAcquireLeaderLockAsync(db, stoppingToken);
+                    lockAcquired = await PostgresDiscoveryLeaderLease.TryAcquireAsync(
+                        db.Database.GetDbConnection(), stoppingToken);
 
                     if (!lockAcquired)
                     {
@@ -126,18 +126,6 @@ public sealed class AutomaticJobDiscoveryService(
         }
     }
 
-    private static async Task<bool> TryAcquireLeaderLockAsync(AppDbContext db, CancellationToken ct)
-    {
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT pg_try_advisory_lock(@lockKey);";
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "lockKey";
-        parameter.Value = DiscoveryLeaderLockKey;
-        command.Parameters.Add(parameter);
-
-        return await command.ExecuteScalarAsync(ct) is true;
-    }
-
     private static async Task VerifyLeaderConnectionAsync(AppDbContext db, CancellationToken ct)
     {
         await using var command = db.Database.GetDbConnection().CreateCommand();
@@ -149,15 +137,9 @@ public sealed class AutomaticJobDiscoveryService(
     {
         try
         {
-            await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SELECT pg_advisory_unlock(@lockKey);";
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = "lockKey";
-            parameter.Value = DiscoveryLeaderLockKey;
-            command.Parameters.Add(parameter);
-
-            var released = await command.ExecuteScalarAsync(CancellationToken.None);
-            if (released is not true)
+            var released = await PostgresDiscoveryLeaderLease.ReleaseAsync(
+                db.Database.GetDbConnection(), CancellationToken.None);
+            if (!released)
                 logger.LogError("PostgreSQL reported that the scheduled discovery leader lock was not held by this session.");
         }
         catch (Exception ex)
