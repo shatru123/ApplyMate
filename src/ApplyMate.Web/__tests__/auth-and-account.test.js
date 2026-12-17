@@ -201,4 +201,32 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     expect(jobsCall?.[1]?.credentials).toBe("include");
     expect(exportCall?.[1]?.credentials).toBe("include");
   });
+  it("shows MFA input after the API requests a second factor", async () => {
+    let attempts = 0;
+    setupDefaultFetchMock((url, method) => {
+      if (url === "/api/v1/auth/status" && method === "GET")
+        return createJsonResponse({ authenticationRequired: true, registrationEnabled: true });
+      if (url === "/api/v1/auth/me" && method === "GET")
+        return createJsonResponse({ authenticated: false });
+      if (url === "/api/v1/auth/login" && method === "POST") {
+        attempts += 1;
+        return createJsonResponse(
+          attempts === 1
+            ? { error: "MFA required", code: "MFA_REQUIRED" }
+            : { userId: "user-1", workspaceId: "workspace-1", email: "ada@example.com" },
+          attempts === 1 ? 401 : 200
+        );
+      }
+      return undefined;
+    });
+
+    render(<AuthGate />);
+    await waitFor(() => expect(screen.getByTestId("auth-gate")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("auth-mode-switch"));
+    fireEvent.change(screen.getByTestId("auth-email-input"), { target: { value: "ada@example.com" } });
+    fireEvent.change(screen.getByTestId("auth-password-input"), { target: { value: "test-value" } });
+    fireEvent.click(screen.getByTestId("auth-submit-btn"));
+    await waitFor(() => expect(screen.getByTestId("auth-mfa-code-input")).toBeInTheDocument());
+  });
+
 });
