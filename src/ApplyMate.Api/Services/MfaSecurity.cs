@@ -202,8 +202,11 @@ public static class TotpAuthenticator
     }
 }
 
-public sealed class MfaNotConfiguredException
-    : Exception("Authenticator MFA is unavailable because the server encryption key is not configured.");
+public sealed class MfaNotConfiguredException : Exception
+{
+    public MfaNotConfiguredException()
+        : base("Authenticator MFA is unavailable because the server encryption key is not configured.") { }
+}
 
 public enum MfaVerificationResult
 {
@@ -215,5 +218,8 @@ public enum MfaVerificationResult
 }
 
 
-public sealed class MfaSecretUnavailableException
-    : Exception("The authenticator secret could not be decrypted. Restore the configured MFA encryption key.");
+public sealed class MfaSecretUnavailableException : Exception
+{
+    public MfaSecretUnavailableException()
+        : base("The authenticator secret could not be decrypted. Restore the configured MFA encryption key.") { }
+}
