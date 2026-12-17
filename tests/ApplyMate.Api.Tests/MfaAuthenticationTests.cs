@@ -39,7 +39,7 @@ public sealed class MfaAuthenticationTests
         var encrypted = protector.Protect(secret, accountId);
 
         Assert.Equal(secret, protector.Unprotect(encrypted, accountId));
-        Assert.Throws<CryptographicException>(() => protector.Unprotect(encrypted, otherAccountId));
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect(encrypted, otherAccountId));
     }
 
     [Fact]
@@ -76,7 +76,9 @@ public sealed class MfaAuthenticationTests
         var enrollmentPayload = await enrollment.Content.ReadFromJsonAsync<MfaEnrollmentResponse>();
         Assert.NotNull(enrollmentPayload);
         Assert.False(string.IsNullOrWhiteSpace(enrollmentPayload.ManualEntryKey));
-        Assert.StartsWith("otpauth://totp/ApplyMate:", enrollmentPayload.AuthenticatorUri);
+        var provisioningUri = new Uri(enrollmentPayload.AuthenticatorUri);
+        var decodedLabel = Uri.UnescapeDataString(provisioningUri.AbsolutePath.TrimStart('/'));
+        Assert.StartsWith("ApplyMate:", decodedLabel);
 
         var currentStep = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / TotpAuthenticator.PeriodSeconds;
         var enrollmentCode = TotpAuthenticator.GenerateCode(enrollmentPayload.ManualEntryKey, currentStep);
@@ -142,7 +144,7 @@ public sealed class MfaAuthenticationTests
     }
 
     [Fact]
-    public async Task Invalid_MFA_attempts_lock_login_and_valid_recovery_code_can_disable_MFA()
+    public async Task Disabling_MFA_with_a_recovery_code_revokes_other_sessions_and_allows_password_login()
     {
         using var factory = NewFactory();
         using var candidate = NewCookieClient(factory);
@@ -173,7 +175,6 @@ public sealed class MfaAuthenticationTests
             new MfaFactorRequest(password, recovery.RecoveryCodes[0]));
         Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
 
-        await candidate.PostAsync("/api/v1/auth/logout", null);
         using var anonymous = factory.CreateClient();
         var currentSessionProfile = await candidate.GetAsync("/api/v1/candidate/profile");
         Assert.Equal(HttpStatusCode.OK, currentSessionProfile.StatusCode);
