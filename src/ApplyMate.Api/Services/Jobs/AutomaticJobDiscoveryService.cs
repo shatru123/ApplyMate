@@ -13,6 +13,13 @@ public sealed class AutomaticJobDiscoveryService(
     DatabaseReadinessState readiness,
     ILogger<AutomaticJobDiscoveryService> logger) : BackgroundService
 {
+    // A session-level PostgreSQL advisory lock elects one scheduler leader across
+    // all API replicas. The leader holds the lock for its lifetime; a dead process
+    // or broken DB session releases it so another replica can take over.
+    private const long DiscoveryLeaderLockKey = 0x4150504C594D4154L;
+    private static readonly TimeSpan LeaderHeartbeatInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan FollowerElectionInterval = TimeSpan.FromSeconds(15);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var enabled = configuration.GetValue<bool?>("JOB_DISCOVERY_ENABLED")
@@ -31,95 +38,132 @@ public sealed class AutomaticJobDiscoveryService(
             await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
-                if (readiness.IsReady)
-                    await RunScheduledDiscoveryWithLeaseAsync(stoppingToken);
+                if (!readiness.IsReady)
+                {
+                    await Task.Delay(FollowerElectionInterval, stoppingToken);
+                    continue;
+                }
 
-                await Task.Delay(interval, stoppingToken);
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var providerName = db.Database.ProviderName ?? "";
+
+                if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Tests and non-PostgreSQL development adapters do not provide
+                    // cross-process coordination. Production is configured for Npgsql.
+                    logger.LogWarning(
+                        "Scheduled discovery is running without leader election because provider {Provider} does not support PostgreSQL advisory locks.",
+                        providerName);
+                    await RunAllWorkspacesAsync(stoppingToken);
+                    await Task.Delay(interval, stoppingToken);
+                    continue;
+                }
+
+                var lockAcquired = false;
+                var connectionOpened = false;
+                try
+                {
+                    await db.Database.OpenConnectionAsync(stoppingToken);
+                    connectionOpened = true;
+                    lockAcquired = await TryAcquireLeaderLockAsync(db, stoppingToken);
+
+                    if (!lockAcquired)
+                    {
+                        logger.LogDebug(
+                            "Another API replica owns the scheduled discovery leader lock; this replica will retry election.");
+                        await db.Database.CloseConnectionAsync();
+                        connectionOpened = false;
+                        await Task.Delay(FollowerElectionInterval, stoppingToken);
+                        continue;
+                    }
+
+                    logger.LogInformation("This API replica was elected scheduled discovery leader.");
+                    var nextRunAt = DateTimeOffset.UtcNow;
+
+                    while (!stoppingToken.IsCancellationRequested)
+                    {
+                        // Verify the lock-owning session is still alive. If PostgreSQL
+                        // restarts or the connection breaks, stop acting as leader and re-elect.
+                        await VerifyLeaderConnectionAsync(db, stoppingToken);
+
+                        if (readiness.IsReady && DateTimeOffset.UtcNow >= nextRunAt)
+                        {
+                            await RunAllWorkspacesAsync(stoppingToken);
+                            nextRunAt = DateTimeOffset.UtcNow.Add(interval);
+                        }
+
+                        await Task.Delay(LeaderHeartbeatInterval, stoppingToken);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Scheduled discovery leader lost its database lease or failed; another election will be attempted.");
+                }
+                finally
+                {
+                    if (connectionOpened)
+                    {
+                        if (lockAcquired)
+                            await ReleaseLeaderLockAsync(db);
+
+                        await db.Database.CloseConnectionAsync();
+                    }
+                }
+
+                if (!stoppingToken.IsCancellationRequested)
+                    await Task.Delay(FollowerElectionInterval, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Normal host shutdown.
+            // Normal host shutdown. Disposing the lease scope closes the owning session
+            // and PostgreSQL automatically releases its session-level advisory lock.
         }
     }
 
-    // One PostgreSQL session-level advisory lock coordinates every API replica.
-    // The lock is released automatically if the owning process or DB connection dies.
-    private const long DiscoveryLeaseLockKey = 0x4150504C594D4154L;
-
-    private async Task RunScheduledDiscoveryWithLeaseAsync(CancellationToken ct)
+    private static async Task<bool> TryAcquireLeaderLockAsync(AppDbContext db, CancellationToken ct)
     {
-        await using var leaseScope = scopeFactory.CreateAsyncScope();
-        var db = leaseScope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var providerName = db.Database.ProviderName ?? "";
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT pg_try_advisory_lock(@lockKey);";
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "lockKey";
+        parameter.Value = DiscoveryLeaderLockKey;
+        command.Parameters.Add(parameter);
 
-        // Production uses PostgreSQL. Keep a safe local fallback for non-PostgreSQL
-        // hosts used by tests or development adapters, and make the limitation visible.
-        if (!providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
-        {
-            logger.LogWarning(
-                "Scheduled discovery is running without a distributed database lease because provider {Provider} does not support PostgreSQL advisory locks.",
-                providerName);
-            await RunAllWorkspacesAsync(ct);
-            return;
-        }
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
 
-        await db.Database.OpenConnectionAsync(ct);
-        var lockAcquired = false;
+    private static async Task VerifyLeaderConnectionAsync(AppDbContext db, CancellationToken ct)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT 1;";
+        await command.ExecuteScalarAsync(ct);
+    }
+
+    private async Task ReleaseLeaderLockAsync(AppDbContext db)
+    {
         try
         {
-            await using (var acquire = db.Database.GetDbConnection().CreateCommand())
-            {
-                acquire.CommandText = "SELECT pg_try_advisory_lock(@lockKey);";
-                var parameter = acquire.CreateParameter();
-                parameter.ParameterName = "lockKey";
-                parameter.Value = DiscoveryLeaseLockKey;
-                acquire.Parameters.Add(parameter);
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT pg_advisory_unlock(@lockKey);";
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "lockKey";
+            parameter.Value = DiscoveryLeaderLockKey;
+            command.Parameters.Add(parameter);
 
-                var result = await acquire.ExecuteScalarAsync(ct);
-                lockAcquired = result is true;
-            }
-
-            if (!lockAcquired)
-            {
-                logger.LogInformation(
-                    "Scheduled discovery skipped on this API replica because another replica owns the PostgreSQL discovery lease.");
-                return;
-            }
-
-            logger.LogDebug("Scheduled discovery lease acquired for this API replica.");
-            await RunAllWorkspacesAsync(ct);
+            var released = await command.ExecuteScalarAsync(CancellationToken.None);
+            if (released is not true)
+                logger.LogError("PostgreSQL reported that the scheduled discovery leader lock was not held by this session.");
         }
-        finally
+        catch (Exception ex)
         {
-            try
-            {
-                if (lockAcquired)
-                {
-                    await using var release = db.Database.GetDbConnection().CreateCommand();
-                    release.CommandText = "SELECT pg_advisory_unlock(@lockKey);";
-                    var parameter = release.CreateParameter();
-                    parameter.ParameterName = "lockKey";
-                    parameter.Value = DiscoveryLeaseLockKey;
-                    release.Parameters.Add(parameter);
-
-                    var released = await release.ExecuteScalarAsync(CancellationToken.None);
-                    if (released is not true)
-                    {
-                        logger.LogError(
-                            "PostgreSQL reported that the scheduled discovery lease was not held by the releasing session.");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // Closing the connection below also releases a session-level advisory lock.
-                logger.LogError(ex, "Unable to explicitly release the PostgreSQL scheduled discovery lease.");
-            }
-            finally
-            {
-                await db.Database.CloseConnectionAsync();
-            }
+            // Closing the connection afterwards also releases a session-level advisory lock.
+            logger.LogError(ex, "Unable to explicitly release the scheduled discovery leader lock.");
         }
     }
 
