@@ -204,7 +204,7 @@ public sealed class MfaAuthenticationTests
         {
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step - 1),
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step),
-            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 1)
+            TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 1),
             TotpAuthenticator.GenerateCode(payload.ManualEntryKey, step + 2)
         };
         var invalidCodeNumber = 0;
