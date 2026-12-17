@@ -281,7 +281,7 @@ describe("AuthGate, Account Management & Discovery Provider Status", () => {
     fireEvent.click(screen.getByTestId("mfa-enable-btn"));
 
     await waitFor(() => expect(screen.getByTestId("mfa-recovery-codes")).toBeInTheDocument());
-    expect(submitted.enrollment).toEqual({ currentPassword: "account-current" });
+    expect(submitted.enrollment).toEqual({ currentPassword: "test-value" });
     expect(submitted.enable).toEqual({ code: "123456" });
     expect(screen.getByDisplayValue(recoveryCodes.join("\n"))).toBeInTheDocument();
   });
