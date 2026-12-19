@@ -1,0 +1,84 @@
+services:
+  - type: web
+    name: applymate-api
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    rootDir: src/ApplyMate.Api
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    numInstances: 1
+    disk:
+      name: applymate-resume-files
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: ASPNETCORE_URLS
+        value: "http://+:8080"
+      - key: PORT
+        value: "8080"
+      - key: AllowedHosts
+        value: "*"
+      - key: Storage__ResumePath
+        value: /app/data/resumes
+      - key: Security__RequireAuthentication
+        value: "true"
+      - key: Mfa__EncryptionKeyBase64
+        generateValue: true
+      - key: JOB_DISCOVERY_ENABLED
+        value: "true"
+      - key: JOB_DISCOVERY_INTERVAL_MINUTES
+        value: "360"
+      - key: APPLYMATE_WEB_ORIGIN
+        value: https://applymate-web.onrender.com
+      - key: Email__FromName
+        value: ApplyMate AI
+      - key: Email__PublicBaseUrl
+        value: https://applymate-web.onrender.com
+      - key: PGHOST
+        fromDatabase:
+          name: applymate-postgres
+          property: host
+      - key: PGPORT
+        fromDatabase:
+          name: applymate-postgres
+          property: port
+      - key: PGDATABASE
+        fromDatabase:
+          name: applymate-postgres
+          property: database
+      - key: PGUSER
+        fromDatabase:
+          name: applymate-postgres
+          property: user
+      - key: PGPASSWORD
+        fromDatabase:
+          name: applymate-postgres
+          property: password
+
+  - type: web
+    name: applymate-web
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    rootDir: src/ApplyMate.Web
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: NEXT_PUBLIC_API_URL
+        value: https://applymate-api.onrender.com
+
+databases:
+  - name: applymate-postgres
+    databaseName: applymate
+    user: applymate
+    plan: 0.1c-256mb
+    region: singapore
+    postgresMajorVersion: "17"
+    ipAllowList: []
