@@ -138,8 +138,7 @@ if (builder.Environment.IsEnvironment("Testing"))
 }
 else
 {
-    var connectionString = builder.Configuration.GetConnectionString("ApplyMate")
-        ?? "Host=postgres;Port=5432;Database=applymate;Username=applymate;Password=local-dev-password";
+    var connectionString = DatabaseConnectionStringResolver.Resolve(builder.Configuration);
 
     builder.Services.AddDbContext<AppDbContext>(o =>
     {
