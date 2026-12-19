@@ -1,6 +1,7 @@
 using ApplyMate.Api;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
+using Xunit;
 
 namespace ApplyMate.Api.Tests;
 
