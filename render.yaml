@@ -15,9 +15,9 @@ services:
       sizeGB: 1
     envVars:
       - key: ASPNETCORE_URLS
-        value: "http://+:10000"
+        value: "http://+:8080"
       - key: PORT
-        value: "10000"
+        value: "8080"
       - key: AllowedHosts
         value: "*"
       - key: Storage__ResumePath
